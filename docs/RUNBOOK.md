@@ -52,3 +52,11 @@ El seed (`apps/api/src/seed.ts`) es el ejemplo de referencia.
 | Webhooks de pago | `webhook_events` con `status = 'PENDING'` y más de 5 minutos; firma inválida → 401 en los logs |
 | Usuario bloqueado | `users.locked_until`. Desbloquear con `UPDATE users SET locked_until = NULL, failed_login_count = 0 WHERE email = …` (queda en la bitácora del DBA) |
 | Sospecha de alteración de datos | `GET /api/v1/audit/verify` por clínica |
+
+## Archivos locales y claves del portal
+
+El adaptador almacena los originales PDF y las fotografías recodificadas en la tabla local `clinical_artifacts`. La copia completa debe incluir esa tabla con las columnas binarias y los metadatos, los consentimientos, los registros operativos y la auditoría. Desde la cuenta local de respaldo ejecute `pg_dump -Fc -d dental -f dental.dump` sobre un volumen cifrado. Restaure en una base de ensayo aislada mediante `pg_restore --exit-on-error -d dental_restauracion dental.dump`. Verifique la cantidad de archivos y las huellas SHA-256 de los contenidos restaurados. Guarde las claves de infraestructura cifradas por separado del archivo de base. Compruebe la restauración antes de rotar los respaldos.
+
+`pnpm run configure` añade `BOOKING_LINK_SECRET` a las instalaciones existentes. La primera actualización requiere volver a emitir los enlaces anteriores. Rotar esta clave afecta a enlaces y verificaciones del portal. El JWT de personal tiene su propia clave.
+
+La cuota local por paciente parte de 128 MiB. Un archivo nuevo sin antivirus figura como UNSCANNED. Con `CLAMAV_HOST` y `CLAMAV_PORT`, se solicita un análisis a clamd antes de aceptar el archivo. Si falla el servicio o detecta contenido infectado, la carga se rechaza. Mantenga clamd en la red privada del equipo. La consola de desarrollo muestra el código OTP temporal y el identificador de la solicitud. El modo simulado de códigos está deshabilitado en producción.

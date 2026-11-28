@@ -35,7 +35,9 @@ const env = parse(rootEnv);
 
 const apiEnv = 'apps/api/.env';
 if (existsSync(apiEnv)) {
-  console.log('apps/api/.env ya existe: no se tocó.');
+  if (!parse(apiEnv).BOOKING_LINK_SECRET)
+    appendFileSync(apiEnv, '\nBOOKING_LINK_SECRET=' + secret(32) + '\n');
+  console.log('Configuración local disponible.');
 } else {
   const pg = (user, pass, db) => `postgresql://${user}:${pass}@127.0.0.1:55432/${db}`;
   writeFileSync(
@@ -58,6 +60,7 @@ if (existsSync(apiEnv)) {
       'S3_ACCESS_KEY=dental',
       `S3_SECRET_KEY=${env.S3_ROOT_PASSWORD}`,
       'SMTP_URL=smtp://127.0.0.1:51025',
+      `BOOKING_LINK_SECRET=${secret(32)}`,
       `JWT_SECRET=${secret(32)}`,
       'JWT_ACCESS_TTL_SECONDS=900',
       'REFRESH_TTL_DAYS=30',

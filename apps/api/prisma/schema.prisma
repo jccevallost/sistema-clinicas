@@ -60,12 +60,14 @@ enum IdType {
   CEDULA
   PASAPORTE
   RUC
+  PROVISIONAL
 }
 
 enum PatientStatus {
   ACTIVE
   INACTIVE
   ARCHIVED
+  PENDING_VERIFICATION
 }
 
 enum AlertType {
@@ -87,6 +89,7 @@ enum DataConsentKind {
   WHATSAPP
   MARKETING
   THIRD_PARTY_SHARE
+  AI_SMILE_SIMULATION
 }
 
 enum AuditAction {
@@ -538,6 +541,7 @@ model PracticeRecord {
 
 /// Valoraciones inmutables y originales clínicos privados. Las listas excluyen el contenido binario.
 model ClinicalArtifact {
+  scanStatus String   @default("UNSCANNED") @map("scan_status")
   id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicId   String   @map("clinic_id") @db.Uuid
   patientId  String   @map("patient_id") @db.Uuid

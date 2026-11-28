@@ -1,3 +1,4 @@
+import { VerifyBookingPhone } from '../components/VerifyBookingPhone';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router';
@@ -155,9 +156,11 @@ export function OnlineBooking() {
     history.replaceState(null, '', location.pathname + '#c=' + t);
     setToken(t);
   }
+  const [phoneProof, setPhoneProof] = useState({ verification: '', phone: '' });
   const reserve = useMutation({
     mutationFn: (form: FormData) =>
       publicRequest<{ token: string }>(clinicId, '/reserve', {
+        ...phoneProof,
         requestId,
         memberId: selected?.memberId,
         startsAt: selected?.startsAt,
@@ -172,7 +175,7 @@ export function OnlineBooking() {
               patient: {
                 firstName: form.get('firstName'),
                 lastName: form.get('lastName'),
-                phone: form.get('phone'),
+                phone: phoneProof.phone,
                 idType: form.get('idType'),
                 idNumber: form.get('idNumber'),
               },
@@ -404,15 +407,6 @@ export function OnlineBooking() {
                       <Field label="N.º de identificación">
                         <input name="idNumber" minLength={3} maxLength={20} required />
                       </Field>
-                      <Field label="Teléfono registrado o de contacto">
-                        <input
-                          name="phone"
-                          type="tel"
-                          autoComplete="tel"
-                          required
-                          placeholder="09…"
-                        />
-                      </Field>
                     </>
                   )}
                   <Field label="Motivo">
@@ -429,6 +423,12 @@ export function OnlineBooking() {
                     </select>
                   </Field>
                 </div>
+                <VerifyBookingPhone
+                  initialPhone={phoneProof.phone}
+                  request={(path, body) => publicRequest(clinicId, path, body)}
+                  verified={!!phoneProof.verification}
+                  onVerified={(verification, phone) => setPhoneProof({ verification, phone })}
+                />
                 <label className="check">
                   <input type="checkbox" name="consent" required /> Autorizo a la clínica a usar
                   estos datos para gestionar mi cita.
@@ -447,7 +447,9 @@ export function OnlineBooking() {
                   </label>
                 )}
                 <div className="form-footer">
-                  <Button disabled={reserve.isPending}>Reservar este horario</Button>
+                  <Button disabled={reserve.isPending || !phoneProof.verification}>
+                    Reservar este horario
+                  </Button>
                 </div>
               </form>
             )}

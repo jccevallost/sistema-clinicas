@@ -1,5 +1,8 @@
 ## Sin publicar — 2026-11-28
 
+- Bloque B. Reserva con verificación del celular y revisión de identidad, enlaces independientes de la sesión, archivos locales con cuota, limpieza de imágenes y antivirus opcional.
+- Incorporado el encargo de presentación al cliente con sus ocho bloques y criterios de aceptación.
+
 - Bloque A. Historial Git local con una rama por bloque y un commit reservado al formato.
 - Prettier en el monorepo mediante `pnpm format`, formato nativo para Prisma y seis avisos de mantenibilidad en ESLint compartido.
 

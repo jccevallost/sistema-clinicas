@@ -15,6 +15,30 @@ export const envSchema = z
     S3_BUCKET: z.string(),
     S3_ACCESS_KEY: z.string(),
     S3_SECRET_KEY: z.string().min(16),
+    BOOKING_LINK_SECRET: z.string().min(32),
+    PATIENT_FILE_QUOTA_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(128 * 1024 * 1024),
+    CLAMAV_HOST: z.string().min(1).optional(),
+    CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+    META_AUTH_TEMPLATE: z
+      .string()
+      .regex(/^[a-z0-9_]+$/)
+      .optional(),
+    GEMINI_VERTEX_PROJECT: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/)
+      .optional(),
+    GEMINI_VERTEX_REGION: z
+      .string()
+      .regex(/^[a-z]+-[a-z]+[0-9]+$/)
+      .optional(),
+    AI_IMAGE_REGION_NOTE: z.string().min(3).optional(),
+    AI_IMAGE_DESTINATION_COUNTRY: z.string().min(2).max(100).optional(),
+    SMILE_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
+    SMILE_IMAGE_USD: z.coerce.number().min(0).default(0.067),
     JWT_SECRET: z.string().min(32),
     JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
@@ -99,6 +123,12 @@ export const envSchema = z
     DEUNA_PROCESSOR: z.string().default('deuna_wallet'),
   })
   .superRefine((env, ctx) => {
+    if (env.BOOKING_LINK_SECRET === env.JWT_SECRET)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BOOKING_LINK_SECRET'],
+        message: 'Debe ser independiente de JWT_SECRET',
+      });
     if (env.WHATSAPP_PROVIDER === 'cloud') {
       for (const key of [
         'CHANNEL_CLINIC_ID',

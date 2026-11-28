@@ -95,3 +95,11 @@ Estados:
 - **SRI, facturación electrónica** (Fase 3): ficha técnica vigente de comprobantes electrónicos, esquema offline o transmisión inmediata, e información adicional obligatoria (RUC del proveedor del sistema de facturación). Se registrará aquí con el enlace y la fecha de consulta.
 - **LOPDP** (Ecuador): transferencia internacional (región Brasil), contrato de encargo y plazos de retención. Ver [legal/](legal/).
 - **WhatsApp Business**: precios por categoría y país vigentes, que se cargan en `pricing_config` y nunca en el código.
+
+## Seguridad y presentación — 28 de noviembre de 2026
+
+| ID | Fecha | Decisión | Alternativas | Motivo |
+|---|---|---|---|---|
+| D-064 | 2026-11-28 | Mantener el orden de correcciones aprobado e incorporar la serie de presentación del cliente como bloques revisables. Dentro de esa serie el orden es 7, 1, 2, 3, 4, 5, 8 y 6. | Combinar cambios de permisos, datos y diseño en una sola entrega | La agenda por rol, el calendario, la ficha, la PWA, la preparación móvil, el pulido visual y la vista previa de IA tienen aceptación propia. El seed de presentación será independiente del de pruebas. [Encargo completo](prompts/PROMPT_PRESENTACION_CLIENTE.md) |
+| D-065 | 2026-11-28 | Verificar el celular con un código de seis dígitos antes de reservar. Usar una clave independiente para los enlaces y revisión de identidad por recepción. | Vincular por la cédula declarada | La posesión del celular y la comprobación del documento son hechos distintos. Una discrepancia genera una ficha provisional independiente con la misma respuesta pública. |
+| D-066 | 2026-11-28 | Usar PostgreSQL en el equipo de la clínica como adaptador local de archivos. | Guardar los objetos en un segundo árbol de disco | RLS, cuota, metadatos y contenido se confirman en una sola transacción. El respaldo local incluye los objetos y los archivos históricos siguen disponibles. |

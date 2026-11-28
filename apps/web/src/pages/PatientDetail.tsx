@@ -7,7 +7,7 @@ import { Quotes } from './Quotes';
 import { ClinicalStudio } from '../components/ClinicalStudio';
 import { QuickNotes } from './QuickConsult';
 import { Referrals, Traceability } from './ClinicalOperations';
-import { useParams, Link } from 'react-router';
+import { useParams, Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ALERT_TYPES } from '@dental/domain';
 import { Button, Field } from '@dental/ui';
@@ -37,6 +37,24 @@ export function PatientDetail() {
   const { id = '' } = useParams();
   const { data: me } = useMe();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const identity = useMutation({
+    mutationFn: (form: FormData) =>
+      api<{ patientId: string }>(`/patients/${id}/verify-identity`, {
+        method: 'POST',
+        body: JSON.stringify({
+          idType: form.get('idType'),
+          idNumber: form.get('idNumber'),
+          confirmed: form.has('confirmed'),
+          linkExisting: form.has('linkExisting'),
+        }),
+      }),
+    onSuccess: async (result) => {
+      await qc.invalidateQueries({ queryKey: ['patient'] });
+      await qc.invalidateQueries({ queryKey: ['patients'] });
+      if (result.patientId !== id) navigate('/pacientes/' + result.patientId);
+    },
+  });
   const [tab, setTab] = useState('resumen');
   const [edit, setEdit] = useState(false);
   const patch = useMutation({
@@ -87,11 +105,57 @@ export function PatientDetail() {
               {d.firstName} {d.lastName}
             </h1>
             <p className="lead">
-              {d.idType} {d.idNumber} ·{' '}
-              <span className="badge ok">{d.status === 'ACTIVE' ? 'Activo' : d.status}</span>
+              {d.idType === 'PROVISIONAL' ? 'Identidad por revisar' : d.idType + ' ' + d.idNumber} ·{' '}
+              <span className="badge ok">
+                {d.status === 'PENDING_VERIFICATION'
+                  ? 'Pendiente de verificación'
+                  : d.status === 'ACTIVE'
+                    ? 'Activo'
+                    : d.status}
+              </span>
             </p>
           </div>
         </div>
+        {d.status === 'PENDING_VERIFICATION' && can(me, 'patient:write') && (
+          <details className="card">
+            <summary>Revisar identificación</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                identity.mutate(new FormData(e.currentTarget));
+              }}
+            >
+              <Field label="Documento presentado">
+                <select
+                  name="idType"
+                  defaultValue={d.idType === 'PROVISIONAL' ? 'CEDULA' : d.idType}
+                >
+                  <option>CEDULA</option>
+                  <option>PASAPORTE</option>
+                  <option>RUC</option>
+                </select>
+              </Field>
+              <Field label="Número verificado">
+                <input
+                  required
+                  name="idNumber"
+                  maxLength={20}
+                  defaultValue={d.idType === 'PROVISIONAL' ? '' : d.idNumber}
+                />
+              </Field>
+              <label>
+                <input name="confirmed" type="checkbox" required /> Revisé el documento del
+                paciente.
+              </label>
+              <label>
+                <input name="linkExisting" type="checkbox" /> Verifiqué la ficha existente y
+                autorizo vincular sus reservas.
+              </label>
+              <Button disabled={identity.isPending}>Confirmar identidad</Button>
+              <Feedback error={identity.error} />
+            </form>
+          </details>
+        )}
         <div className="page-actions">
           {can(me, 'patient:write') && (
             <Button variant="secondary" onClick={() => setEdit(true)}>

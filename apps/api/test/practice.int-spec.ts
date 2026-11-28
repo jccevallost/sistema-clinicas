@@ -38,6 +38,26 @@ const create = (kind: string, body: object, role = 'OWNER') =>
   http.post(`/api/v1/practice/records/${kind}`).set(auth(role)).send(body);
 const update = (kind: string, row: { id: string }, body: object) =>
   http.patch(`/api/v1/practice/records/${kind}/${row.id}`).set(auth()).send(body);
+async function verifiedPhone(base: string, phone: string) {
+  const capture = vi.spyOn(console, 'info').mockImplementation(() => {});
+  try {
+    const { challengeId } = (
+      await http
+        .post(base + '/phone')
+        .set('X-Forwarded-For', '10.8.1.' + Number(phone.slice(-2)))
+        .send({ phone })
+        .expect(201)
+    ).body;
+    const code = capture.mock.calls.find((call) => call[1] === challengeId)?.[2];
+    const result = await http
+      .post(base + '/phone/verify')
+      .send({ challengeId, code })
+      .expect(201);
+    return { phone, verification: result.body.verification };
+  } finally {
+    capture.mockRestore();
+  }
+}
 beforeAll(async () => {
   owner = new Client({ connectionString: process.env.TEST_DATABASE_OWNER_URL });
   await owner.connect();
@@ -515,6 +535,8 @@ it('publica disponibilidad, reserva sin sesión y confirma o mueve solo la cita 
       phone: '0991234567',
     },
   };
+  const proof = await verifiedPhone(base, body.patient.phone);
+  Object.assign(body, proof);
   const first = await http
     .post(base + '/reserve')
     .send(body)
@@ -530,7 +552,7 @@ it('publica disponibilidad, reserva sin sesión y confirma o mueve solo la cita 
   await http
     .post(base + '/reserve')
     .send({ ...body, requestId: randomUUID() })
-    .expect(409);
+    .expect(403);
   const token = first.body.token;
   const document = () =>
     http
@@ -657,6 +679,7 @@ it('atribuye una reserva y un presupuesto aceptado a su campaña; reimportar gas
   await http
     .post(base + '/reserve')
     .send({
+      ...(await verifiedPhone(base, '0991234567')),
       requestId: randomUUID(),
       adTags,
       measure: true,
@@ -790,6 +813,7 @@ it('conserva la campaña desde el salto a WhatsApp hasta la reserva y cuenta un 
       .send({
         memberId: slot.memberId,
         startsAt: slot.startsAt,
+        ...(await verifiedPhone(base, '0981234567')),
         touch: reference,
         requestId: randomUUID(),
         measure: true,
@@ -822,6 +846,11 @@ it('conserva la campaña desde el salto a WhatsApp hasta la reserva y cuenta un 
         'WA-' + tag,
       ])
     ).rows[0].id;
+    await http
+      .post('/api/v1/patients/' + person + '/verify-identity')
+      .set(auth())
+      .send({ idType: 'PASAPORTE', idNumber: 'WA-' + tag, confirmed: true })
+      .expect(201);
     await http
       .put('/api/v1/contact/thread/' + reply.threadId)
       .set(auth())
@@ -992,4 +1021,90 @@ it('recuerda la cita consentida por horario, respeta bajas y ofrece confirmació
     vi.unstubAllGlobals();
     for (const [k, v] of Object.entries(previous)) config.set(k, v);
   }
+});
+
+it('limita los códigos por teléfono, conserva los cinco intentos y aplica el vencimiento', async () => {
+  const base = '/api/v1/booking/public/' + clinic,
+    phone = '0994115577';
+  const capture = vi.spyOn(console, 'info').mockImplementation(() => {});
+  try {
+    const issue = () => http.post(base + '/phone').send({ phone });
+    const { challengeId } = (await issue().expect(201)).body;
+    const code = String(capture.mock.calls.find((call) => call[1] === challengeId)?.[2]);
+    expect(code).toMatch(/^\d{6}$/);
+    const check = (value: string, id = challengeId) =>
+      http.post(base + '/phone/verify').send({ challengeId: id, code: value });
+    for (let n = 0; n < 5; n++) await check(code === '999999' ? '000000' : '999999').expect(403);
+    await check(code).expect(403);
+    const receipt = (
+      await owner.query('SELECT data FROM engagement_entries WHERE id=$1', [challengeId])
+    ).rows[0].data;
+    expect(receipt.attempts).toBe(5);
+    expect(receipt.hash).toHaveLength(64);
+    expect(receipt).not.toHaveProperty('code');
+    const otherCode = (await issue().expect(201)).body.challengeId;
+    await owner.query(
+      "UPDATE engagement_entries SET data=jsonb_set(data,'{expires}','0') WHERE id=$1",
+      [otherCode],
+    );
+    await check(
+      String(capture.mock.calls.find((call) => call[1] === otherCode)?.[2]),
+      otherCode,
+    ).expect(403);
+    await issue().expect(201);
+    await issue().expect(429);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+it('conserva la misma respuesta de reserva ante una identificación nueva o ya registrada con otro celular', async () => {
+  const base = '/api/v1/booking/public/' + clinic;
+  const first = await owner.query('SELECT id_type,id_number FROM patients WHERE id=$1', [
+    patientId,
+  ]);
+  const date = addDays(tomorrow, 60),
+    slots = (await http.get(base + '?day=' + date)).body.slots;
+  const reserve = async (index: number, idType: string, idNumber: string, phone: string) => {
+    const proof = await verifiedPhone(base, phone);
+    return (
+      await http
+        .post(base + '/reserve')
+        .send({
+          ...proof,
+          requestId: randomUUID(),
+          memberId: slots[index].memberId,
+          startsAt: slots[index].startsAt,
+          reason: 'Control',
+          consent: true,
+          patient: { idType, idNumber, phone, firstName: 'Intake', lastName: 'Recepción' },
+        })
+        .expect(201)
+    ).body;
+  };
+  const before = (
+    await owner.query(
+      "SELECT count(*) FROM practice_records WHERE patient_id=$1 AND kind='APPOINTMENT'",
+      [patientId],
+    )
+  ).rows[0].count;
+  const matching = await reserve(0, first.rows[0].id_type, first.rows[0].id_number, '0994115588');
+  const fresh = await reserve(4, 'PASAPORTE', 'NEW-' + tag, '0994115566');
+  expect(Object.keys(matching)).toEqual(['token']);
+  expect(Object.keys(fresh)).toEqual(['token']);
+  expect(
+    (
+      await owner.query(
+        "SELECT count(*) FROM practice_records WHERE patient_id=$1 AND kind='APPOINTMENT'",
+        [patientId],
+      )
+    ).rows[0].count,
+  ).toBe(before);
+  const pending = (
+    await owner.query("SELECT status FROM patients WHERE clinic_id=$1 AND first_name='Intake'", [
+      clinic,
+    ])
+  ).rows;
+  expect(pending).toHaveLength(2);
+  expect(pending.every((row) => row.status === 'PENDING_VERIFICATION')).toBe(true);
 });

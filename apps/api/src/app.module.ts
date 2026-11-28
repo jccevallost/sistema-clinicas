@@ -1,3 +1,4 @@
+import { LocalStorageModule } from './modules/files/local-storage';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
@@ -24,6 +25,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    LocalStorageModule,
     DatabaseModule,
     CommonModule,
     IdentityModule,

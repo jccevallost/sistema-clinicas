@@ -86,7 +86,7 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Message | undefined> {
     const portal =
       this.config.getOrThrow<string>('PATIENT_BOOKING_ORIGIN') + '/reservar/' + clinicId;
-    const secret = this.config.getOrThrow<string>('JWT_SECRET');
+    const secret = this.config.getOrThrow<string>('BOOKING_LINK_SECRET');
     if (purpose === 'appointment') {
       const row = await nextAppointment(tx, clinicId);
       if (!row) return;

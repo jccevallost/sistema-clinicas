@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { addDays, localDay } from '@dental/shared';
-import { FIXTURE } from './env';
+import { FIXTURE, ROOT } from './env';
 const fx = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 test('reserva de campaña desde el portal, confirmación, cambio de hora y atribución', async ({
   page,
@@ -41,6 +41,16 @@ test('reserva de campaña desde el portal, confirmación, cambio de hora y atrib
     await patient.getByLabel('Teléfono registrado').fill('0991234567');
     await patient.getByLabel('Autorizo a la clínica').check();
     await patient.getByLabel('Permito asociar').check();
+    const issued = patient.waitForResponse(
+      (r) => r.url().endsWith('/phone') && r.request().method() === 'POST',
+    );
+    await patient.getByRole('button', { name: 'Recibir código por WhatsApp' }).click();
+    const { challengeId } = await (await issued).json();
+    await patient
+      .getByLabel('Código de seis dígitos')
+      .fill(readFileSync(ROOT + '/.local/e2e-codes/' + challengeId, 'utf8'));
+    await patient.getByRole('button', { name: 'Verificar código' }).click();
+    await expect(patient.getByText('Celular verificado', { exact: false })).toBeVisible();
     await patient.getByRole('button', { name: 'Reservar este horario' }).click();
     await patient.getByRole('button', { name: 'Confirmar asistencia' }).click();
     await expect(patient.getByText('Confirmada', { exact: true })).toBeVisible();

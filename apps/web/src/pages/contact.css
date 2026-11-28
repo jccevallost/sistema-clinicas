@@ -133,3 +133,19 @@
   display: grid;
   gap: 14px;
 }
+.phone-verification {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--border, #c8d9d6);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.phone-verification legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+.phone-verification button {
+  justify-self: start;
+}

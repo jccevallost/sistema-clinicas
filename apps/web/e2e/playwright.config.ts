@@ -37,7 +37,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'node dist/main.js',
+      command: 'node ../web/e2e/api-with-simulator.mjs',
       cwd: `${ROOT}/apps/api`,
       url: `http://127.0.0.1:${API_PORT}/health`,
       reuseExistingServer: false,

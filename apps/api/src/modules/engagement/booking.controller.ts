@@ -1,3 +1,6 @@
+import { StoragePort } from '../files/local-storage';
+import { PortalPhone, mobile } from './application/portal-phone';
+import { identifyForBooking } from './application/portal-patient';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   Body,
@@ -19,7 +22,6 @@ import { Throttle } from '@nestjs/throttler';
 import { effectiveGrant } from '@dental/domain';
 import {
   addDays,
-  CreatePatientDto,
   FileMetadata,
   MAX_CLINICAL_FILE,
   localDay,
@@ -45,6 +47,8 @@ import {
 const SlotChoice = z.object({ memberId: z.uuid(), startsAt: z.iso.datetime({ offset: true }) });
 const Booking = SlotChoice.extend({
   requestId: z.uuid(),
+  verification: z.string().min(1).max(900),
+  phone: mobile,
   reason: z.enum(['Primera visita', 'Control', 'Consulta dental', 'Profilaxis', 'Ortodoncia']),
   patient: z.unknown().optional(),
   invitation: z.string().max(900).optional(),
@@ -87,9 +91,11 @@ export class BookingController {
     private readonly db: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly portalPhone: PortalPhone,
+    private readonly storage: StoragePort,
   ) {}
   private get secret() {
-    return this.config.getOrThrow<string>('JWT_SECRET');
+    return this.config.getOrThrow<string>('BOOKING_LINK_SECRET');
   }
 
   @Get('hours')
@@ -252,6 +258,25 @@ export class BookingController {
   }
 
   @Public()
+  @Post('public/:clinicId/phone')
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
+  @Header('Cache-Control', 'no-store')
+  issueCode(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
+    return this.portalPhone.issue(clinicId, z.object({ phone: mobile }).parse(body).phone);
+  }
+
+  @Public()
+  @Post('public/:clinicId/phone/verify')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @Header('Cache-Control', 'no-store')
+  verifyCode(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
+    const input = z
+      .object({ challengeId: z.uuid(), code: z.string().regex(/^\d{6}$/) })
+      .parse(body);
+    return this.portalPhone.verify(clinicId, input.challengeId, input.code);
+  }
+
+  @Public()
   @Post('public/:clinicId/reserve')
   @Header('Cache-Control', 'no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -260,6 +285,7 @@ export class BookingController {
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
       await lockSchedule(tx, clinicId);
+      await this.portalPhone.claim(tx, clinicId, dto);
       const key = { clinicId, kind: 'BOOK_REQUEST', key: dto.requestId };
       const fingerprint = createHash('sha256').update(JSON.stringify(dto)).digest('hex');
       const prior = await tx.engagementEntry.findUnique({ where: { clinicId_kind_key: key } });
@@ -274,78 +300,12 @@ export class BookingController {
       });
       const slot = slots.find((s) => Date.parse(s.startsAt) === Date.parse(dto.startsAt));
       if (!slot) throw taken();
-      let patientId: string;
-      if (dto.invitation) {
-        patientId = readBooking(this.secret, dto.invitation, clinicId, 'invitation');
-        if (
-          !(await tx.patient.findFirst({
-            where: { id: patientId, deletedAt: null, status: 'ACTIVE' },
-          }))
-        )
-          throw closed();
-      } else {
-        const p = CreatePatientDto.parse(dto.patient);
-        if (!p.phone) throw new AppError(400, 'PHONE_REQUIRED', 'Indique un teléfono de contacto.');
-        const existing = await tx.patient.findFirst({
-          where: { idNumber: p.idNumber, idType: p.idType },
-        });
-        if (
-          existing &&
-          (existing.deletedAt || existing.status !== 'ACTIVE' || existing.phoneE164 !== p.phone)
-        )
-          throw new AppError(
-            409,
-            'CONTACT_RECEPTION',
-            'Recepción debe verificar los datos antes de reservar.',
-          );
-        patientId =
-          existing?.id ??
-          (
-            await tx.patient.create({
-              data: {
-                clinicId,
-                idType: p.idType,
-                idNumber: p.idNumber,
-                firstName: p.firstName,
-                lastName: p.lastName,
-                phoneE164: p.phone,
-                whatsappOptIn: !!dto.whatsappOptIn,
-                tags: [],
-                referralSource: 'Agenda online',
-              },
-              select: { id: true },
-            })
-          ).id;
-        if (!existing) {
-          await this.audit.record(tx, {
-            action: 'CREATE',
-            entity: 'patient',
-            entityId: patientId,
-            patientId,
-            override: { clinicId },
-            diff: { source: 'booking' },
-          });
-          await tx.dataConsent.create({
-            data: {
-              clinicId,
-              patientId,
-              kind: 'DATA',
-              granted: true,
-              scope: { source: 'booking', purpose: 'gestionar cita' },
-            },
-          });
-          if (dto.whatsappOptIn)
-            await tx.dataConsent.create({
-              data: {
-                clinicId,
-                patientId,
-                kind: 'WHATSAPP',
-                granted: true,
-                scope: { source: 'booking', purpose: 'recordatorios de citas' },
-              },
-            });
-        }
-      }
+      const patientId = await identifyForBooking(
+        tx,
+        this.audit,
+        { clinicId, secret: this.secret, fieldKey: this.config.getOrThrow('FIELD_ENCRYPTION_KEY') },
+        dto,
+      );
       const data: PracticeData['APPOINTMENT'] = {
         startsAt: slot.startsAt,
         chairId: slot.chairId,
@@ -356,7 +316,7 @@ export class BookingController {
         recallDays: 0,
       };
       const duplicates = await tx.practiceRecord.findMany({
-        where: { kind: 'APPOINTMENT', patientId, deletedAt: null },
+        where: { kind: 'APPOINTMENT', patient: { phoneE164: dto.phone }, deletedAt: null },
       });
       if (
         duplicates.some((r) => {
@@ -400,7 +360,7 @@ export class BookingController {
       limits: { files: 1, fileSize: MAX_CLINICAL_FILE, fields: 4, fieldSize: 1200, parts: 6 },
     }),
   )
-  document(
+  async document(
     @Param('clinicId', ParseUUIDPipe) clinicId: string,
     @Body() raw: unknown,
     @UploadedFile() file?: { buffer: Buffer; mimetype: string },
@@ -427,6 +387,7 @@ export class BookingController {
       dto.signedOn > localDay()
     )
       throw new AppError(400, 'INVALID_DOCUMENT', 'Seleccione un PDF firmado con fecha vigente.');
+    const prepared = await this.storage.prepare(file.buffer, file.mimetype);
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
       await lockSchedule(tx, clinicId);
@@ -436,7 +397,7 @@ export class BookingController {
         Date.parse(row.data.startsAt) <= Date.now()
       )
         throw closed();
-      const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+      const sha256 = prepared.sha256;
       const prior = await tx.clinicalArtifact.findMany({
         where: {
           patientId: row.patientId,
@@ -452,8 +413,9 @@ export class BookingController {
           'DOCUMENT_LIMIT',
           'Recepción debe incorporar documentos adicionales para esta cita.',
         );
-      const art = await tx.clinicalArtifact.create({
-        data: {
+      const art = await this.storage.write(
+        tx,
+        {
           clinicId,
           patientId: row.patientId,
           kind: 'SIGNED_PDF',
@@ -464,14 +426,10 @@ export class BookingController {
             appointmentId: id,
             actorKind: 'patient',
           },
-          mediaType: 'application/pdf',
-          byteLength: file.buffer.length,
-          sha256,
-          content: new Uint8Array(file.buffer),
           createdBy: row.patientId,
         },
-        select: { id: true },
-      });
+        prepared,
+      );
       await this.audit.record(tx, {
         action: 'CREATE',
         entity: 'clinical_file',

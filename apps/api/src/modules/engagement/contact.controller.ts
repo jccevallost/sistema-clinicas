@@ -1,3 +1,4 @@
+import { PortalPhone } from './application/portal-phone';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   Body,
@@ -470,7 +471,12 @@ export class ContactController {
             clinicId,
             origin,
             '#c=' +
-              managementToken(this.config.getOrThrow('JWT_SECRET'), clinicId, a.id, slot.startsAt),
+              managementToken(
+                this.config.getOrThrow('BOOKING_LINK_SECRET'),
+                clinicId,
+                a.id,
+                slot.startsAt,
+              ),
           );
           await this.audit.record(tx, {
             action: 'CREATE',
@@ -510,7 +516,12 @@ export class ContactController {
             clinicId,
             origin,
             '#c=' +
-              managementToken(this.config.getOrThrow('JWT_SECRET'), clinicId, a.id, d.startsAt),
+              managementToken(
+                this.config.getOrThrow('BOOKING_LINK_SECRET'),
+                clinicId,
+                a.id,
+                d.startsAt,
+              ),
           );
           reply = 'Gestiona la cita que reservaste en este chat desde tu enlace privado: ' + link;
         } else {
@@ -550,7 +561,7 @@ export class ContactController {
           if (thread.patientId && !demo)
             invitation =
               '#i=' +
-              signBooking(this.config.getOrThrow('JWT_SECRET'), {
+              signBooking(this.config.getOrThrow('BOOKING_LINK_SECRET'), {
                 clinicId,
                 id: thread.patientId,
                 kind: 'invitation',
@@ -567,7 +578,7 @@ export class ContactController {
               encodeURIComponent(pick.startsAt) +
               (thread.touchId
                 ? '&ref=' +
-                  signBooking(this.config.getOrThrow('JWT_SECRET'), {
+                  signBooking(this.config.getOrThrow('BOOKING_LINK_SECRET'), {
                     clinicId,
                     id: thread.touchId,
                     kind: 'touch',
@@ -673,6 +684,6 @@ export class ContactController {
 }
 @Module({
   controllers: [BookingController, ContactController, MarketingController],
-  providers: [OutreachService],
+  providers: [OutreachService, PortalPhone],
 })
 export class EngagementModule {}

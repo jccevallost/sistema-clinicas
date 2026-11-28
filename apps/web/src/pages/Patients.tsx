@@ -341,7 +341,12 @@ export function Patients() {
                     </div>
                   </td>
                   <td className="mono">
-                    {p.idType} {p.idNumber}
+                    {p.idType === 'PROVISIONAL'
+                      ? 'Identidad por revisar'
+                      : p.idType + ' ' + p.idNumber}
+                    {p.status === 'PENDING_VERIFICATION' && (
+                      <small> · Pendiente de verificación</small>
+                    )}
                   </td>
                   <td className="mono">{p.phoneE164 ?? '—'}</td>
                   <td>

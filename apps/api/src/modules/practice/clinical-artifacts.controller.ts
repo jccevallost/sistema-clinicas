@@ -1,3 +1,4 @@
+import { StoragePort, fileMetadata } from '../files/local-storage';
 import { createHash } from 'node:crypto';
 import {
   Body,
@@ -26,18 +27,7 @@ import { currentTenant } from '../../common/tenancy/tenant-context';
 import { RequirePermission } from '../identity/decorators';
 import { generateSmile, mediaTypeOf } from './smile-image';
 
-const metadata = {
-  id: true,
-  kind: true,
-  title: true,
-  details: true,
-  version: true,
-  sha256: true,
-  createdAt: true,
-  byteLength: true,
-  mediaType: true,
-} as const;
-
+const metadata = fileMetadata;
 @ApiTags('archivo clínico')
 @ApiBearerAuth()
 @Controller('patients/:patientId/artifacts')
@@ -46,6 +36,7 @@ export class ClinicalArtifactsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly storage: StoragePort,
   ) {}
 
   private async patient(tx: Tx, patientId: string, permission: Permission) {
@@ -132,7 +123,7 @@ export class ClinicalArtifactsController {
       limits: { files: 1, fileSize: MAX_CLINICAL_FILE, fields: 6, fieldSize: 4096, parts: 7 },
     }),
   )
-  upload(
+  async upload(
     @Param('patientId', ParseUUIDPipe) patientId: string,
     @Body() body: unknown,
     @UploadedFile() file?: { buffer: Buffer; mimetype: string },
@@ -153,30 +144,28 @@ export class ClinicalArtifactsController {
     if (data.kind === 'SIGNED_PDF' && data.signedOn > localDay())
       throw new AppError(400, 'SIGN_DATE', 'La fecha de firma debe ser actual o anterior.');
     const ctx = currentTenant();
-    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    const prepared = await this.storage.prepare(file.buffer, mediaType);
+    const sha256 = prepared.sha256;
     return this.prisma.tenant(async (tx) => {
       await this.patient(tx, patientId, 'clinical:write');
-      const row = await tx.clinicalArtifact.create({
-        data: {
+      const row = await this.storage.write(
+        tx,
+        {
           clinicId: ctx.clinicId,
           patientId,
           kind: data.kind,
           title: data.title,
           details: data,
-          content: new Uint8Array(file.buffer),
-          byteLength: file.buffer.length,
-          mediaType,
-          sha256,
           createdBy: ctx.userId,
         },
-        select: metadata,
-      });
+        prepared,
+      );
       await this.audit.record(tx, {
         action: 'CREATE',
         entity: 'clinical_file',
         entityId: row.id,
         patientId,
-        diff: { sha256, kind: row.kind },
+        diff: { sha256, kind: data.kind },
       });
       return row;
     });
@@ -191,12 +180,7 @@ export class ClinicalArtifactsController {
   ) {
     return this.prisma.tenant(async (tx) => {
       await this.patient(tx, patientId, 'patient:read_clinical');
-      const row = await tx.clinicalArtifact.findFirst({
-        where: { id, patientId },
-        select: { content: true, mediaType: true },
-      });
-      if (!row?.content || !row.mediaType)
-        throw new AppError(404, 'FILE_NOT_FOUND', 'Archivo no encontrado.');
+      const row = await this.storage.read(tx, patientId, id);
       await this.audit.record(tx, {
         action: 'DOWNLOAD',
         entity: 'clinical_file',
@@ -205,7 +189,7 @@ export class ClinicalArtifactsController {
       });
       const ext =
         row.mediaType === 'application/pdf' ? 'pdf' : row.mediaType === 'image/png' ? 'png' : 'jpg';
-      return new StreamableFile(Buffer.from(row.content), {
+      return new StreamableFile(row.bytes, {
         type: row.mediaType,
         disposition: `attachment; filename="${id}.${ext}"`,
       });

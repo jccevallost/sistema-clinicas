@@ -27,7 +27,7 @@ export type Slot = {
 const proof = z.object({
   clinicId: z.uuid(),
   id: z.uuid(),
-  kind: z.enum(['appointment', 'invitation', 'touch']),
+  kind: z.enum(['appointment', 'invitation', 'touch', 'phone']),
   exp: z.number(),
 });
 type Proof = z.infer<typeof proof>;

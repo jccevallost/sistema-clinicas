@@ -1,3 +1,4 @@
+import { reviewIntake, ReviewIdentity } from './application/review-intake';
 import { createPatient, demographics } from './create-patient';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -55,6 +56,22 @@ export class PatientsController {
   @ApiZodBody(CreatePatientDto)
   create(@Body(new ZodPipe(CreatePatientDto)) dto: CreatePatientDto) {
     return this.prisma.tenant((tx) => createPatient(tx, dto, this.audit, this.outbox));
+  }
+
+  @Post(':id/verify-identity')
+  @RequirePermission('patient:write')
+  verifyIdentity(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const input = ReviewIdentity.parse(body);
+    return this.prisma.tenant(async (tx) => {
+      if (
+        !(await tx.patient.findFirst({
+          where: { id, deletedAt: null, ...(await this.scopeFilter(tx)) },
+          select: { id: true },
+        }))
+      )
+        throw new AppError(404, 'NOT_FOUND', 'Ficha no disponible.');
+      return reviewIntake(tx, id, input, this.audit);
+    });
   }
 
   @Patch(':id')
