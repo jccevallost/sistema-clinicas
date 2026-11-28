@@ -24,7 +24,7 @@ export const UpdateMembershipDto = z
           .record(
             permissionKey,
             z.object({
-              scope: z.enum(['ALL', 'OWN', 'ASSIGNED']),
+              scope: z.enum(['ALL', 'SITE', 'OWN', 'ASSIGNED']),
               maxDiscountPct: z.number().min(0).max(100).optional(),
             }),
           )
@@ -37,6 +37,7 @@ export const UpdateMembershipDto = z
   .strict();
 
 const select = {
+  assignments: { select: { siteId: true } },
   id: true,
   role: true,
   active: true,

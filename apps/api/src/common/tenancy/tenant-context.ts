@@ -6,6 +6,11 @@ import type { PermissionOverride, Role } from '@dental/domain';
  * membresía VIGENTE leída de la base (rol, permisos y estado no se confían al token).
  */
 export type TenantContext = {
+  branches?: {
+    sites: { id: string; name: string; timezone: string }[];
+    all: boolean;
+    scope: string;
+  };
   clinicId: string;
   userId: string;
   membershipId: string;

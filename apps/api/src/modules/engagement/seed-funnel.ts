@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, localDay } from '@dental/shared';
+import { siteInstant, addDays, localDay } from '@dental/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
 import { recordTouch, saveSpend } from './marketing';
@@ -13,6 +13,7 @@ export async function seedDemoFunnel(db: PrismaClient, clinicId: string) {
       }),
       chair = await tx.chair.findFirst({ where: { clinicId, active: true } });
     if (!doctor || !chair) return;
+    await tx.$executeRaw`SELECT set_config('app.site_scope',${chair.siteId},true)`;
     const now = localDay(),
       previous = addDays(now.slice(0, 7) + '-01', -1);
     const p = await tx.patient.create({
@@ -93,7 +94,7 @@ export async function seedDemoFunnel(db: PrismaClient, clinicId: string) {
         createdBy: doctor.userId,
         data: {
           reason: 'Evaluación de implantes',
-          startsAt: addDays(now, 7) + 'T08:00:00-05:00',
+          startsAt: siteInstant(addDays(now, 7), '08:00'),
           minutes: 15,
           chairId: chair.id,
           status: 'PENDING',

@@ -4,9 +4,24 @@
  */
 import type { ApiError } from '@dental/shared';
 
+let siteKey = '';
+export function chooseSite(site: string) {
+  if (siteKey) sessionStorage.setItem(siteKey, site);
+}
+function savedSite() {
+  return siteKey ? sessionStorage.getItem(siteKey) : null;
+}
 let accessToken: string | null = null;
 export const setAccessToken = (t: string | null) => {
   accessToken = t;
+  siteKey = '';
+  if (t)
+    try {
+      const claims = JSON.parse(atob(t.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')));
+      if (claims.mid) siteKey = 'dental.site.' + claims.mid;
+    } catch {
+      /* Unusable token will be rejected by the API. */
+    }
 };
 
 export class HttpError extends Error {
@@ -24,6 +39,7 @@ async function raw<T>(path: string, init: RequestInit = {}, binary = false): Pro
     credentials: 'same-origin',
     headers: {
       ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(accessToken && savedSite() ? { 'X-Site-Id': savedSite()! } : {}),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init.headers,
     },
@@ -43,6 +59,15 @@ export async function api<T>(path: string, init: RequestInit = {}, binary = fals
   try {
     return await raw<T>(path, init, binary);
   } catch (e) {
+    if (
+      path === '/auth/me' &&
+      e instanceof HttpError &&
+      e.body.code === 'SITE_FORBIDDEN' &&
+      savedSite()
+    ) {
+      sessionStorage.removeItem(siteKey);
+      return raw<T>(path, init, binary);
+    }
     if (e instanceof HttpError && e.status === 401 && path !== '/auth/refresh' && (await refresh()))
       return raw<T>(path, init, binary);
     throw e;

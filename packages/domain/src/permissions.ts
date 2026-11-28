@@ -9,6 +9,7 @@ import type { Role } from './enums.js';
  * Cada clínica puede sobrescribir con `clinic_memberships.permissions_override`.
  */
 export const PERMISSIONS = [
+  'site:access',
   'schedule:read',
   'schedule:write',
   'patient:read_demographics',
@@ -36,7 +37,7 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-export type Scope = 'ALL' | 'OWN' | 'ASSIGNED';
+export type Scope = 'ALL' | 'SITE' | 'OWN' | 'ASSIGNED';
 export type Grant = { scope: Scope; maxDiscountPct?: number };
 type Matrix = Partial<Record<Permission, Grant>>;
 
@@ -50,6 +51,7 @@ export const DEFAULT_PROFESSIONAL_DISCOUNT_PCT = 10;
 export const ROLE_MATRIX: Record<Role, Matrix> = {
   OWNER: Object.fromEntries(PERMISSIONS.map((p) => [p, all])) as Matrix,
   DENTIST: {
+    'site:access': { scope: 'SITE' },
     'schedule:read': own,
     'schedule:write': own,
     'patient:read_demographics': all,
@@ -65,6 +67,7 @@ export const ROLE_MATRIX: Record<Role, Matrix> = {
     'commissions:read': own,
   },
   SPECIALIST: {
+    'site:access': { scope: 'SITE' },
     'schedule:read': own,
     'schedule:write': own,
     'patient:read_demographics': assigned,
@@ -79,6 +82,7 @@ export const ROLE_MATRIX: Record<Role, Matrix> = {
     'commissions:read': own,
   },
   RECEPTION: {
+    'site:access': { scope: 'SITE' },
     'schedule:read': all,
     'schedule:write': all,
     'patient:read_demographics': all,
@@ -88,12 +92,14 @@ export const ROLE_MATRIX: Record<Role, Matrix> = {
     'cash:close': all,
   },
   ASSISTANT: {
+    'site:access': { scope: 'SITE' },
     'schedule:read': all,
     'patient:read_demographics': all,
     'checklist:confirm': all,
     'traceability:write': all,
   },
   ACCOUNTANT: {
+    'site:access': { scope: 'SITE' },
     'patient:read_demographics': all,
     'billing:collect': all,
     'billing:refund': all,

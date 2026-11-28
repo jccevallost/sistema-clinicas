@@ -42,7 +42,7 @@ export function AppointmentLink({ id }: { id: string }) {
     </section>
   );
 }
-type Choice = { startsAt: string; chairId: string; site: string };
+type Choice = { timezone: string; startsAt: string; chairId: string; site: string };
 export function SmartTimes({
   appointment,
   onChoose,
@@ -88,7 +88,8 @@ export function SmartTimes({
                   setOpen(false);
                 }}
               >
-                {dateLabel(localDay(new Date(s.startsAt)))} · {timeLabel(s.startsAt)} · {s.site}
+                {dateLabel(localDay(new Date(s.startsAt), s.timezone))} ·{' '}
+                {timeLabel(s.startsAt, s.timezone)} · {s.site}
               </button>
             ))}
           </div>

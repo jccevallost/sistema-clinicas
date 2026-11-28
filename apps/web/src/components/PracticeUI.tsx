@@ -21,7 +21,7 @@ export type Resources = {
     color: string | null;
     user: { fullName: string };
   }[];
-  chairs: { id: string; name: string; site: { name: string } }[];
+  chairs: { id: string; name: string; site: { id: string; name: string; timezone: string } }[];
 };
 export function useResources() {
   const { data: me } = useMe();

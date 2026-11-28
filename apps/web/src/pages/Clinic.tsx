@@ -1,3 +1,4 @@
+import { SiteSettings, type Branch } from '../components/SiteSettings';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MODULE_CODES, type ModuleCode } from '@dental/domain';
@@ -14,7 +15,7 @@ type Clinic = {
   brandColors: { primary?: string };
   deploymentMode: string;
   settings: { sessionIdleMinutes?: number; messagingWindow?: { start: string; end: string } };
-  sites: Array<{ id: string; name: string; address: string | null }>;
+  sites: Branch[];
   modules: Array<{ moduleCode: ModuleCode; enabled: boolean }>;
 };
 type Usage = { metric: string; quantity: string; costUsd: string };
@@ -138,16 +139,7 @@ export function ClinicPage() {
         </div>
         <Button type="submit">Guardar</Button>
       </form>
-      <section className="card">
-        <h2>Sedes</h2>
-        <ul>
-          {c.sites.map((s) => (
-            <li key={s.id}>
-              <strong>{s.name}</strong> <span className="muted">{s.address}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <SiteSettings sites={c.sites} />
       <section className="card">
         <h2>Módulos contratados</h2>
         {MODULE_CODES.map((m) => (

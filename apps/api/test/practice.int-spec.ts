@@ -130,6 +130,7 @@ afterAll(async () => {
   await app?.close();
   if (owner) {
     for (const table of [
+      'integration_settings',
       'engagement_entries',
       'clinical_artifacts',
       'practice_records',
@@ -1286,4 +1287,120 @@ it('aplica la cuota local antes de guardar contenido adicional', async () => {
   } finally {
     config.set('PATIENT_FILE_QUOTA_BYTES', limit);
   }
+});
+
+it('separa las dos agendas, convierte su hora local y evita dobles reservas de un profesional itinerante', async () => {
+  const primary = (await owner.query('SELECT site_id FROM chairs WHERE id=$1', [chairId])).rows[0]
+    .site_id;
+  const branch = (
+    await http
+      .post('/api/v1/sites')
+      .set(auth())
+      .send({ name: 'Isabela', timezone: 'Pacific/Galapagos' })
+      .expect(201)
+  ).body;
+  const secondChair = (
+    await owner.query(
+      "INSERT INTO chairs(clinic_id,site_id,name,updated_at)VALUES($1,$2,'Islas',now()) RETURNING id",
+      [clinic, branch.id],
+    )
+  ).rows[0].id;
+  const scoped = (site: string, role = 'OWNER') => ({ ...auth(role), 'X-Site-Id': site });
+  await http.get('/api/v1/practice/resources').set(scoped(branch.id, 'RECEPTION')).expect(403);
+  await http.get('/api/v1/practice/resources').set(scoped('all', 'RECEPTION')).expect(403);
+  const otherResources = (
+    await http.get('/api/v1/practice/resources').set(scoped(branch.id)).expect(200)
+  ).body;
+  expect(otherResources.chairs.map((c: { id: string }) => c.id)).toEqual([secondChair]);
+  const period = {
+    days: [0, 1, 2, 3, 4, 5, 6],
+    start: '09:00',
+    end: '12:00',
+    minutes: '30',
+    enabled: true,
+  };
+  for (const [site, chair] of [
+    [primary, chairId],
+    [branch.id, secondChair],
+  ]) {
+    await http
+      .put('/api/v1/booking/hours/' + doctor)
+      .set(scoped(site))
+      .send({ ...period, chairId: chair })
+      .expect(200);
+  }
+  const day = addDays(tomorrow, 72);
+  const slots = (await http.get('/api/v1/booking/public/' + clinic + '?day=' + day).expect(200))
+    .body.slots;
+  expect(slots.find((s: { siteId: string }) => s.siteId === primary).startsAt).toBe(
+    day + 'T14:00:00.000Z',
+  );
+  expect(slots.find((s: { siteId: string }) => s.siteId === branch.id).startsAt).toBe(
+    day + 'T15:00:00.000Z',
+  );
+  const booking = appointment(day);
+  booking.data.startsAt = day + 'T15:00:00.000Z';
+  await http
+    .post('/api/v1/practice/records/APPOINTMENT')
+    .set(scoped(primary))
+    .send(booking)
+    .expect(201);
+  await http
+    .post('/api/v1/practice/records/APPOINTMENT')
+    .set(scoped(branch.id))
+    .send({ ...booking, data: { ...booking.data, chairId: secondChair } })
+    .expect(409);
+  const islandAgenda = (
+    await http.get('/api/v1/practice/records/APPOINTMENT').set(scoped(branch.id)).expect(200)
+  ).body;
+  expect(islandAgenda.some((r: { data: { chairId: string } }) => r.data.chairId === chairId)).toBe(
+    false,
+  );
+  const consolidated = (
+    await http
+      .get('/api/v1/operations/report?from=' + day + '&to=' + day)
+      .set(scoped('all'))
+      .expect(200)
+  ).body;
+  expect(consolidated.clinics).toHaveLength(1);
+  expect(consolidated.clinics[0].sites.map((s: { id: string }) => s.id)).toEqual(
+    expect.arrayContaining([primary, branch.id]),
+  );
+  await http
+    .patch('/api/v1/sites/' + branch.id)
+    .set(auth())
+    .send({ timezone: 'Zona/Inexistente' })
+    .expect(400);
+});
+it('cifra los parámetros de la clínica, oculta los secretos y rechaza ediciones obsoletas', async () => {
+  const path = '/api/v1/integrations';
+  await http.get(path).set(auth('RECEPTION')).expect(403);
+  const existing = (await http.get(path).set(auth()).expect(200)).body;
+  const value = 'synthetic-' + randomUUID();
+  const changed = (
+    await http
+      .put(path)
+      .set(auth())
+      .send({ version: existing.version, changes: { META_ADS_READ_TOKEN: value } })
+      .expect(200)
+  ).body;
+  expect(
+    changed.fields.find((f: { key: string }) => f.key === 'META_ADS_READ_TOKEN'),
+  ).toMatchObject({ configured: true, secret: true });
+  expect(JSON.stringify(changed)).not.toContain(value);
+  const row = (
+    await owner.query('SELECT encrypted FROM integration_settings WHERE clinic_id=$1', [clinic])
+  ).rows[0];
+  expect(row.encrypted.startsWith('v1.')).toBe(true);
+  expect(row.encrypted).not.toContain(value);
+  await http
+    .put(path)
+    .set(auth())
+    .send({ version: existing.version, changes: { META_ADS_READ_TOKEN: null } })
+    .expect(409);
+  await http
+    .put(path)
+    .set(auth())
+    .send({ version: changed.version, changes: { META_ADS_READ_TOKEN: null } })
+    .expect(200);
 });

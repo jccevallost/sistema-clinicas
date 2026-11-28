@@ -389,6 +389,7 @@ export class AuthService {
       role: ctx.role,
       mfaPending: ctx.mfaPending,
       activeClinic: clinic,
+      branches: ctx.branches,
       clinics: memberships.map((m) => ({
         id: m.clinicId,
         name: m.clinic.name,

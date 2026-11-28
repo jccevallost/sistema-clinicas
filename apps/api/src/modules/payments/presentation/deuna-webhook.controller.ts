@@ -31,10 +31,13 @@ export class DeunaWebhookController {
   private readonly log = new Logger(DeunaWebhookController.name);
 
   constructor(
-    @Inject(QR_PAYMENT_PROVIDER) private readonly provider: QrPaymentProvider,
+    @Inject(QR_PAYMENT_PROVIDER) private readonly resolveProvider: () => QrPaymentProvider,
     private readonly prisma: PrismaService,
   ) {}
 
+  private get provider() {
+    return this.resolveProvider();
+  }
   @Public()
   @Post()
   @HttpCode(200)

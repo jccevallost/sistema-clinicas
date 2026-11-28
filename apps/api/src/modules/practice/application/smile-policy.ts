@@ -1,4 +1,4 @@
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../../common/config/clinic-config';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { Tx } from '../../../common/database/prisma.service';
@@ -10,7 +10,7 @@ export const lockSmile = (tx: Tx, patientId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'smile:' + patientId},0))`;
 @Injectable()
 export class SmilePolicy {
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ClinicConfig) {}
   get terms() {
     const agreement = this.config.get<string>('AI_IMAGE_CLINICAL_AGREEMENT_REF');
     return {

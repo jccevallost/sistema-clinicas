@@ -1,3 +1,4 @@
+import { currentTenant } from '../../common/tenancy/tenant-context';
 import type {
   ClinicPerformance,
   CashPoint,
@@ -12,7 +13,18 @@ export async function clinicPerformance(
   from: string,
   to: string,
 ): Promise<ClinicPerformance> {
+  const scope = currentTenant().branches?.scope;
   const locations = await tx.site.findMany({
+    where:
+      scope && scope !== 'all'
+        ? {
+            id: {
+              in: currentTenant()
+                .branches?.sites.filter((s) => s.id === scope)
+                .map((s) => s.id),
+            },
+          }
+        : {},
     select: { id: true, name: true },
     orderBy: { name: 'asc' },
   });
@@ -55,7 +67,7 @@ export async function clinicPerformance(
       (COUNT(*) FILTER (WHERE r.data->>'status'='NO_SHOW'))::int AS missed
     FROM practice_records r JOIN chairs c ON c.clinic_id=r.clinic_id AND c.id=(r.data->>'chairId')::uuid
     WHERE r.kind='APPOINTMENT' AND r.deleted_at IS NULL AND r.data->>'status'<>'CANCELLED'
-      AND ((r.data->>'startsAt')::timestamptz AT TIME ZONE 'America/Guayaquil')::date BETWEEN ${from}::date AND ${to}::date
+      AND ((r.data->>'startsAt')::timestamptz AT TIME ZONE coalesce((SELECT timezone FROM sites s WHERE s.id=r.site_id),(SELECT timezone FROM clinics WHERE id=r.clinic_id)))::date BETWEEN ${from}::date AND ${to}::date
     GROUP BY c.site_id`;
   for (const row of attendance) {
     const location = bySite.get(row.siteId);
@@ -79,8 +91,8 @@ export async function clinicPerformance(
       (COUNT(*) FILTER (WHERE kind='QUOTE' AND data->>'status'='ACCEPTED'))::int AS "plansAccepted",
       (COUNT(*) FILTER (WHERE kind='DENTAL' AND data->>'state'='PLANNED'))::int AS "treatmentsPlanned",
       (COUNT(*) FILTER (WHERE kind='DENTAL' AND data->>'state'='COMPLETED'))::int AS "treatmentsDone"
-    FROM practice_records WHERE deleted_at IS NULL AND kind IN ('QUOTE','DENTAL') AND
-      ((CASE WHEN kind='QUOTE' THEN created_at ELSE updated_at END) AT TIME ZONE 'America/Guayaquil')::date BETWEEN ${from}::date AND ${to}::date`;
+    FROM practice_records r WHERE deleted_at IS NULL AND kind IN ('QUOTE','DENTAL') AND
+      ((CASE WHEN kind='QUOTE' THEN created_at ELSE updated_at END) AT TIME ZONE coalesce((SELECT timezone FROM sites s WHERE s.id=r.site_id),(SELECT timezone FROM clinics WHERE id=r.clinic_id)))::date BETWEEN ${from}::date AND ${to}::date`;
   const totals = sites.reduce(
     (a, s) => ({
       income: a.income + s.income,

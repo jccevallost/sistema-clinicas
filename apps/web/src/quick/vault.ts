@@ -3,6 +3,8 @@ import type { QuickConsultCommand } from '@dental/shared';
 export type ConsultContext = {
   clinicId: string;
   memberId: string;
+  siteId?: string;
+  siteName?: string;
   clinicName: string;
   userName: string;
   canCreate: boolean;
@@ -11,7 +13,7 @@ export type ConsultContext = {
   canQuote: boolean;
   canSchedule: boolean;
   doctors: { id: string; user: { fullName: string } }[];
-  chairs: { id: string; name: string; site: { name: string } }[];
+  chairs: { id: string; name: string; site: { name: string; timezone?: string } }[];
 };
 export type PatientSnapshot = {
   id: string;
@@ -45,9 +47,9 @@ export type OpenVault = {
 
 const DB_NAME = 'consulta-rapida-v1';
 const STORE = 'consultorios';
-export const vaultId = (ctx: Pick<ConsultContext, 'clinicId' | 'memberId'>) =>
-  ctx.clinicId + '/' + ctx.memberId;
-const label = (ctx: ConsultContext) => ctx.clinicName + ' · ' + ctx.userName;
+export const vaultId = (ctx: Pick<ConsultContext, 'clinicId' | 'memberId' | 'siteId'>) =>
+  ctx.clinicId + '/' + ctx.memberId + (ctx.siteId ? '/' + ctx.siteId : '');
+const label = (ctx: ConsultContext) => (ctx.siteName ?? ctx.clinicName) + ' · ' + ctx.userName;
 let dbPromise: Promise<IDBDatabase> | undefined;
 function database() {
   dbPromise ??= new Promise((resolve, reject) => {

@@ -5,10 +5,7 @@ Ver el [README](../README.md#levantar-en-local).
 
 ## Respaldos (objetivo: RPO ≤ 24 h, RTO ≤ 4 h)
 
-**Producción (AWS)**
-- RDS: snapshot diario automático + PITR de 7 días.
-- Además, un `pg_dump` diario cifrado (`age` o KMS), copiado a **otra cuenta o región** con retención de 30 días.
-- S3 de datos con versionado y replicación entre regiones.
+En la instalación local se respalda PostgreSQL, incluido el contenido clínico y las credenciales cifradas. Custodiar una copia de `FIELD_ENCRYPTION_KEY` y de la clave de enlaces en un medio protegido separado del volcado. Comprobar la recuperación de una conexión de prueba después de restaurar.
 
 **Prueba de restauración mensual (obligatoria; se registra en la tabla del final)**
 1. Restaurar el `pg_dump` más reciente en una instancia aislada: `pg_restore -d dental_restore …`.
@@ -60,3 +57,11 @@ El adaptador almacena los originales PDF y las fotografías recodificadas en la 
 `pnpm run configure` añade `BOOKING_LINK_SECRET` a las instalaciones existentes. La primera actualización requiere volver a emitir los enlaces anteriores. Rotar esta clave afecta a enlaces y verificaciones del portal. El JWT de personal tiene su propia clave.
 
 La cuota local por paciente parte de 128 MiB. Un archivo nuevo sin antivirus figura como UNSCANNED. Con `CLAMAV_HOST` y `CLAMAV_PORT`, se solicita un análisis a clamd antes de aceptar el archivo. Si falla el servicio o detecta contenido infectado, la carga se rechaza. Mantenga clamd en la red privada del equipo. La consola de desarrollo muestra el código OTP temporal y el identificador de la solicitud. El modo simulado de códigos está deshabilitado en producción.
+
+## Sucursales, reloj y conexiones
+
+Mantener la sincronización NTP activa en el servidor. En Linux comprobar `timedatectl show -p NTPSynchronized` o `chronyc tracking`. En macOS activar el ajuste automático en Fecha y hora. Un desfase repercute en las reservas, los códigos de verificación y el envío de recordatorios. PostgreSQL guarda instantes UTC. La agenda aplica la zona IANA confirmada en la sede.
+
+Para actualizar una instalación con parámetros antiguos, detener la API y el worker, hacer un respaldo y aplicar `pnpm db:init`. Después de compilar la API, ejecutar `pnpm --filter @dental/api integrations:import-env demo-quito` con el slug de destino. El importador verifica el destino y la configuración existente, confirma el cifrado en la base y retira los parámetros transferidos del archivo local. Puede repetirse tras una interrupción. Reiniciar los servicios. Las instalaciones nuevas se configuran desde Integraciones con el permiso `config:clinic`.
+
+Las sedes pueden compartir el emisor de la clínica o indicar su propio identificador de número de WhatsApp Cloud. La selección del horario toma en cuenta la zona de la sede, sus intervalos de atención y la ventana de mensajería de la clínica.

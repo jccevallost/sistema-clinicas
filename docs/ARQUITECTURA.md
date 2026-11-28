@@ -1,5 +1,7 @@
 # Arquitectura — Plataforma de gestión odontológica
 
+La instalación activa gestiona una clínica con varias sucursales. El guard comprueba las asignaciones y establece el ámbito en la transacción de PostgreSQL. El selector usa `X-Site-Id`. Cobros, existencias, citas y mensajería usan la sede seleccionada. El consolidado requiere alcance ALL.
+
 Estado: **Fase 0, entregada para revisión.** 27 de noviembre de 2026.
 Fuente del alcance: *Prompt maestro v2* (secciones 0–24). Modelo de datos: [MODELO_DATOS.md](MODELO_DATOS.md). Decisiones: [DECISIONES.md](DECISIONES.md). API: [API.md](API.md) y [openapi.json](openapi.json). Operación: [RUNBOOK.md](RUNBOOK.md).
 

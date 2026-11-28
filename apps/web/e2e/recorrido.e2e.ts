@@ -182,19 +182,19 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
     expect((await denied.json()).code).toBe('FORBIDDEN');
   });
 
-  await test.step('13. Especialista itinerante: un acceso, dos clínicas, datos aislados', async () => {
+  await test.step('13. Especialista itinerante en dos sucursales de la misma clínica', async () => {
     await page.getByRole('button', { name: 'Salir' }).click();
     await login(page, fx.emails.specialist);
-    const selector = page.getByLabel('Clínica activa');
+    const selector = page.getByLabel('Sucursal activa');
     await expect(selector.locator('option')).toHaveCount(2);
-    await shot(page, 'especialista-dos-clinicas');
-    await selector.selectOption({ label: 'Clínica Visual Valle · Especialista itinerante' });
-    await expect(page.locator('.clinic-brand strong')).toHaveText('Clínica Visual Valle');
+    await shot(page, 'especialista-dos-sucursales');
+    await selector.selectOption({ label: 'Isabela' });
+    await expect(page.locator('.clinic-brand strong')).toHaveText('Clínica Visual');
     await nav(page, 'Pacientes').click();
     await expect(
       page.getByText('solo verá los pacientes con citas o interconsultas asignadas'),
     ).toBeVisible();
-    await shot(page, 'especialista-otra-clinica');
+    await shot(page, 'especialista-sucursal-isabela');
   });
 
   await test.step('14. La Dueña vuelve y la auditoría muestra todo lo que pasó', async () => {

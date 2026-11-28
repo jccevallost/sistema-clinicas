@@ -13,6 +13,7 @@
     "prisma:generate": "prisma generate",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
+    "integrations:import-env": "node dist/import-integration-settings.js",
     "seed": "node --env-file=.env dist/seed.js",
     "openapi": "node --env-file=.env dist/openapi.js",
     "test:coverage": "vitest run --coverage"

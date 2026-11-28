@@ -1,10 +1,16 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig, IntegrationRegistry } from '../../common/config/clinic-config';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService, type Tx } from '../../common/database/prisma.service';
 import { activeClinic, managementToken, publicContext, signBooking } from './booking';
 import { candidates } from './reactivation';
 
+type OutreachSite = {
+  id: string;
+  timezone: string;
+  whatsappPhoneId: string | null;
+  openingHours: unknown;
+};
 type Purpose = 'reactivation' | 'appointment';
 type Message = {
   patientId: string;
@@ -19,6 +25,7 @@ type Upcoming = {
   patientId: string;
   phone: string;
   firstName: string;
+  timezone: string;
   startsAt: string;
 };
 
@@ -26,8 +33,9 @@ type Upcoming = {
 async function nextAppointment(tx: Tx, clinicId: string) {
   const rows = await tx.$queryRaw<Upcoming[]>`
     SELECT r.id, p.id AS "patientId", p.phone_e164 AS phone, p.first_name AS "firstName",
-           r.data->>'startsAt' AS "startsAt"
+           r.data->>'startsAt' AS "startsAt",s.timezone
     FROM practice_records r
+    JOIN sites s ON s.id=r.site_id AND s.clinic_id=r.clinic_id
     JOIN patients p ON p.id = r.patient_id AND p.clinic_id = r.clinic_id
     WHERE r.clinic_id = ${clinicId}::uuid AND r.kind = 'APPOINTMENT' AND r.deleted_at IS NULL
       AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.whatsapp_opt_in AND p.phone_e164 IS NOT NULL
@@ -47,8 +55,9 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly db: PrismaService,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
     private readonly audit: AuditService,
+    private readonly registry: IntegrationRegistry,
   ) {}
 
   status(clinicId: string) {
@@ -65,15 +74,15 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
     };
   }
   onModuleInit() {
-    const id = this.config.get<string>('CHANNEL_CLINIC_ID');
-    if (id && (this.status(id).automatic || this.status(id).reminders)) {
-      this.timer = setInterval(() => {
-        void this.tick(id).catch(() =>
-          this.log.warn('Revisar la conexión de mensajería de la clínica.'),
-        );
-      }, 60000);
-      this.timer.unref();
-    }
+    this.timer = setInterval(() => {
+      void this.registry
+        .configured()
+        .then(async (ids) => {
+          for (const id of ids) await this.tick(id);
+        })
+        .catch(() => this.log.warn('Revisar configuración de mensajería.'));
+    }, 60000);
+    this.timer.unref();
   }
   onModuleDestroy() {
     clearInterval(this.timer);
@@ -83,6 +92,7 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
     tx: Tx,
     clinicId: string,
     purpose: Purpose,
+    multipleSites: boolean,
   ): Promise<Message | undefined> {
     const portal =
       this.config.getOrThrow<string>('PATIENT_BOOKING_ORIGIN') + '/reservar/' + clinicId;
@@ -91,7 +101,7 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
       const row = await nextAppointment(tx, clinicId);
       if (!row) return;
       const when = new Intl.DateTimeFormat('es-EC', {
-        timeZone: 'America/Guayaquil',
+        timeZone: row.timezone,
         dateStyle: 'medium',
         timeStyle: 'short',
       }).format(new Date(row.startsAt));
@@ -111,7 +121,7 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
       }))
     )
       return;
-    const person = (await candidates(tx)).find(
+    const person = (await candidates(tx, multipleSites)).find(
       (r) => r.eligible && r.delivery === 'NONE' && r.phone,
     );
     if (!person?.phone) return;
@@ -130,8 +140,13 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private async dispatch(clinicId: string, purpose: Purpose) {
-    const ctx = publicContext(clinicId);
+  private async dispatch(
+    clinicId: string,
+    purpose: Purpose,
+    site: OutreachSite,
+    multipleSites: boolean,
+  ) {
+    const ctx = { ...publicContext(clinicId), siteScope: site.id };
     const entity = purpose + '.dispatch';
     const job = await this.db.tenant(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'outreach:' + clinicId},0))`;
@@ -139,12 +154,21 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
       const window = (clinic.settings as { messagingWindow?: { start: string; end: string } })
         .messagingWindow ?? { start: '08:00', end: '19:00' };
       const now = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'America/Guayaquil',
+        timeZone: site.timezone,
         hour: '2-digit',
         minute: '2-digit',
       }).format(new Date());
       if (now < window.start || now >= window.end) return;
-      const message = await this.nextMessage(tx, clinicId, purpose);
+      const day = new Intl.DateTimeFormat('en-US', { timeZone: site.timezone, weekday: 'short' })
+        .format(new Date())
+        .toLowerCase();
+      const hours = site.openingHours as Record<string, [string, string][]>;
+      if (
+        Object.keys(hours).length &&
+        !hours[day]?.some(([open, close]) => open <= now && now < close)
+      )
+        return;
+      const message = await this.nextMessage(tx, clinicId, purpose, multipleSites);
       if (!message) return;
       const details = {
         patientId: message.patientId,
@@ -172,7 +196,7 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
         'https://graph.facebook.com/' +
           this.config.get('META_GRAPH_VERSION') +
           '/' +
-          this.config.get('META_PHONE_ID') +
+          (site.whatsappPhoneId ?? this.config.get('META_PHONE_ID')) +
           '/messages',
         {
           method: 'POST',
@@ -226,12 +250,26 @@ export class OutreachService implements OnModuleInit, OnModuleDestroy {
   }
 
   async tick(clinicId: string) {
+    return this.registry.run(clinicId, () => this.processClinic(clinicId));
+  }
+  private async processClinic(clinicId: string) {
     if (this.busy) return;
     const status = this.status(clinicId);
     this.busy = true;
     try {
-      if (status.reminders) await this.dispatch(clinicId, 'appointment');
-      if (status.automatic) await this.dispatch(clinicId, 'reactivation');
+      if (!status.reminders && !status.automatic) return;
+      const sites = await this.db.tenant(
+        (tx) =>
+          tx.site.findMany({
+            where: { status: 'ACTIVE' },
+            select: { id: true, timezone: true, openingHours: true, whatsappPhoneId: true },
+          }),
+        publicContext(clinicId),
+      );
+      for (const site of sites) {
+        if (status.reminders) await this.dispatch(clinicId, 'appointment', site, sites.length > 1);
+        if (status.automatic) await this.dispatch(clinicId, 'reactivation', site, sites.length > 1);
+      }
     } finally {
       this.busy = false;
     }

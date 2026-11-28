@@ -8,11 +8,28 @@ export type Me = {
   activeClinic: { id: string; name: string; brandColors: { primary?: string } };
   role: Role;
   mfaPending: boolean;
+  branches: {
+    all: boolean;
+    scope: string;
+    sites: { id: string; name: string; timezone: string }[];
+  };
   clinics: Array<{ id: string; name: string; role: Role }>;
   permissions: Permission[];
 };
 
-export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/auth/me') });
+let displayZone = 'America/Guayaquil';
+export const useMe = () =>
+  useQuery({
+    queryKey: ['me'],
+    queryFn: async () => {
+      const me = await api<Me>('/auth/me');
+      displayZone =
+        me.branches.sites.find((site) => site.id === me.branches.scope)?.timezone ??
+        me.branches.sites[0]?.timezone ??
+        'America/Guayaquil';
+      return me;
+    },
+  });
 
 export const SessionActions = createContext<{
   logout: () => void;
@@ -26,5 +43,5 @@ export const fmtDate = (iso: string) =>
   new Intl.DateTimeFormat('es-EC', {
     dateStyle: 'medium',
     timeStyle: 'short',
-    timeZone: 'America/Guayaquil',
+    timeZone: displayZone,
   }).format(new Date(iso));

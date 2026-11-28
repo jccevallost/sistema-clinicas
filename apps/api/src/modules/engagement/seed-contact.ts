@@ -1,4 +1,4 @@
-import { addDays, localDay } from '@dental/shared';
+import { siteInstant, addDays, localDay } from '@dental/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
 
@@ -14,7 +14,8 @@ export async function seedContact(db: PrismaClient, clinicId: string) {
         where: { clinicId, role: 'DENTIST', active: true },
       });
     if (!chair || !doctor) return;
-    const hoursKey = { clinicId, kind: 'HOURS', key: doctor.id };
+    await tx.$executeRaw`SELECT set_config('app.site_scope',${chair.siteId},true)`;
+    const hoursKey = { clinicId, kind: 'HOURS', key: doctor.id + ':' + chair.siteId };
     await tx.engagementEntry.upsert({
       where: { clinicId_kind_key: hoursKey },
       update: {},
@@ -56,7 +57,7 @@ export async function seedContact(db: PrismaClient, clinicId: string) {
         memberId: doctor.id,
         patientId: patient.id,
         data: {
-          startsAt: past + 'T10:00:00-05:00',
+          startsAt: siteInstant(past, '10:00', clinic.timezone),
           minutes: 30,
           reason: 'Profilaxis',
           notes: 'Ejemplo ficticio',

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { addDays, localDay, type PracticeData } from '@dental/shared';
+import { addDays, localDay, siteInstant, type PracticeData } from '@dental/shared';
 import { z } from 'zod';
 import type { Tx } from '../../common/database/prisma.service';
 import { AppError } from '../../common/http/app-error';
@@ -21,6 +21,8 @@ export type Slot = {
   chairId: string;
   doctor: string;
   site: string;
+  siteId: string;
+  timezone: string;
   startsAt: string;
   minutes: number;
 };
@@ -40,7 +42,7 @@ export const lockSchedule = (tx: Tx, clinicId: string) =>
 export async function activeClinic(tx: Tx, clinicId: string) {
   const c = await tx.clinic.findFirst({
     where: { id: clinicId, status: 'ACTIVE' },
-    select: { id: true, name: true, settings: true },
+    select: { id: true, name: true, settings: true, timezone: true },
   });
   if (!c) throw new AppError(404, 'CLINIC_UNAVAILABLE', 'Esta clínica no está disponible.');
   return c;
@@ -94,12 +96,22 @@ export async function available(
   tx: Tx,
   clinicId: string,
   day: string,
-  opts: { memberId?: string; minutes?: number; excludeId?: string } = {},
+  opts: {
+    siteId?: string;
+    at?: string;
+    memberId?: string;
+    minutes?: number;
+    excludeId?: string;
+  } = {},
 ) {
-  if (day < localDay() || day > addDays(localDay(), 90)) return [];
   const [windows, doctors, chairs, records] = await Promise.all([
     tx.engagementEntry.findMany({
-      where: { kind: 'HOURS', ...(opts.memberId ? { key: opts.memberId } : {}) },
+      where: {
+        kind: 'HOURS',
+        ...(opts.memberId
+          ? { OR: [{ key: opts.memberId }, { key: { startsWith: opts.memberId + ':' } }] }
+          : {}),
+      },
     }),
     tx.clinicMembership.findMany({
       where: {
@@ -108,11 +120,20 @@ export async function available(
         role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
         user: { status: 'ACTIVE' },
       },
-      select: { id: true, user: { select: { fullName: true } } },
+      select: {
+        id: true,
+        role: true,
+        assignments: { select: { siteId: true } },
+        user: { select: { fullName: true } },
+      },
     }),
     tx.chair.findMany({
-      where: { active: true, site: { status: 'ACTIVE' } },
-      include: { site: { select: { name: true, openingHours: true } } },
+      where: {
+        ...(opts.siteId ? { siteId: opts.siteId } : {}),
+        active: true,
+        site: { status: 'ACTIVE' },
+      },
+      include: { site: { select: { name: true, timezone: true, openingHours: true } } },
     }),
     tx.practiceRecord.findMany({
       where: {
@@ -130,8 +151,8 @@ export async function available(
             kind: 'LEAVE',
             AND: [
               { data: { path: ['status'], equals: 'APPROVED' } },
-              { data: { path: ['startsOn'], lte: day } },
-              { data: { path: ['endsOn'], gte: day } },
+              { data: { path: ['startsOn'], lte: addDays(day, 1) } },
+              { data: { path: ['endsOn'], gte: addDays(day, -1) } },
             ],
           },
         ],
@@ -139,30 +160,37 @@ export async function available(
       select: { kind: true, memberId: true, data: true },
     }),
   ]);
-  const midnight = Date.parse(day + 'T00:00:00-05:00'),
-    dow = new Date(midnight).getUTCDay();
+
   const appts = records
     .filter((r) => r.kind === 'APPOINTMENT')
     .map((r) => ({ memberId: r.memberId, d: r.data as PracticeData['APPOINTMENT'] }))
-    .filter(
-      (r) =>
-        !['CANCELLED', 'NO_SHOW'].includes(r.d.status) && localDay(new Date(r.d.startsAt)) === day,
-    );
+    .filter((r) => !['CANCELLED', 'NO_SHOW'].includes(r.d.status));
   const slots: Slot[] = [];
   for (const entry of windows) {
     const h = Hours.parse(entry.data),
       chair = chairs.find((c) => c.id === h.chairId),
-      doctor = doctors.find((d) => d.id === entry.key);
-    if (!h.enabled || !h.days.includes(dow) || !chair || !doctor) continue;
+      doctor = doctors.find((d) => d.id === entry.key.split(':')[0]);
+    if (
+      !h.enabled ||
+      !chair ||
+      !doctor ||
+      (doctor.role !== 'OWNER' && !doctor.assignments.some((a) => a.siteId === chair.siteId))
+    )
+      continue;
+    const zone = chair.site.timezone;
+    const siteDay = opts.at ? localDay(new Date(opts.at), zone) : day;
+    const today = localDay(new Date(), zone);
+    const dow = new Date(siteDay + 'T12:00:00Z').getUTCDay();
+    if (!h.days.includes(dow) || siteDay < today || siteDay > addDays(today, 90)) continue;
     if (
       records.some((r) => {
         const v = r.data as PracticeData['LEAVE'];
         return (
           r.kind === 'LEAVE' &&
-          r.memberId === entry.key &&
+          r.memberId === doctor.id &&
           v.status === 'APPROVED' &&
-          v.startsOn <= day &&
-          v.endsOn >= day
+          v.startsOn <= siteDay &&
+          v.endsOn >= siteDay
         );
       })
     )
@@ -173,7 +201,15 @@ export async function available(
       : [[h.start, h.end]];
     const minutes = opts.minutes ?? Number(h.minutes);
     for (let t = minuteOfDay(h.start); t + minutes <= minuteOfDay(h.end); t += 15) {
-      const start = midnight + t * 60000,
+      const clock =
+        String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+      let instant: string;
+      try {
+        instant = siteInstant(siteDay, clock, zone);
+      } catch {
+        continue;
+      }
+      const start = Date.parse(instant),
         end = start + minutes * 60000;
       if (
         start < Date.now() + 15 * 60000 ||
@@ -183,23 +219,29 @@ export async function available(
       if (
         appts.some(
           ({ memberId, d }) =>
-            (memberId === entry.key || d.chairId === chair.id) &&
+            (memberId === doctor.id || d.chairId === chair.id) &&
             start < Date.parse(d.startsAt) + d.minutes * 60000 &&
             end > Date.parse(d.startsAt),
         )
       )
         continue;
       slots.push({
-        memberId: entry.key,
+        memberId: doctor.id,
         chairId: chair.id,
         doctor: doctor.user.fullName,
         site: chair.site.name,
+        siteId: chair.siteId,
+        timezone: zone,
         startsAt: new Date(start).toISOString(),
         minutes,
       });
     }
   }
-  return slots.sort(
-    (a, b) => a.startsAt.localeCompare(b.startsAt) || a.doctor.localeCompare(b.doctor),
-  );
+  const hidden = await tx.$queryRaw<
+    { idx: number }[]
+  >`SELECT ordinality::int-1 AS idx FROM jsonb_array_elements(${JSON.stringify(slots)}::jsonb) WITH ORDINALITY AS candidate(slot,ordinality) WHERE busy_in_other_branch((slot->>'memberId')::uuid,(slot->>'startsAt')::timestamptz,(slot->>'startsAt')::timestamptz+make_interval(mins=>(slot->>'minutes')::int),${opts.excludeId ?? null}::uuid)`;
+  const occupied = new Set(hidden.map((row) => row.idx));
+  return slots
+    .filter((_, index) => !occupied.has(index))
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.doctor.localeCompare(b.doctor));
 }

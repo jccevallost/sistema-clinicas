@@ -2,7 +2,7 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, tenantStorage } from '../tenancy/tenant-context';
 
 export type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
@@ -24,10 +24,12 @@ export class PrismaService implements OnModuleDestroy {
 
   tenant<T>(
     run: (tx: Tx) => Promise<T>,
-    ctx: { clinicId: string; userId: string } = currentTenant(),
+    ctx: { clinicId: string; userId: string; siteScope?: string } = currentTenant(),
   ): Promise<T> {
     return this.client.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.clinic_id', ${ctx.clinicId}, true), set_config('app.user_id', ${ctx.userId}, true)`;
+      const actor = tenantStorage.getStore();
+      const scope = actor?.clinicId === ctx.clinicId ? actor.branches?.scope : ctx.siteScope;
+      await tx.$executeRaw`SELECT set_config('app.clinic_id', ${ctx.clinicId}, true), set_config('app.user_id', ${ctx.userId}, true), set_config('app.site_scope', ${scope ?? 'all'}, true)`;
       return run(tx);
     });
   }

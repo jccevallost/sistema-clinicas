@@ -13,6 +13,9 @@ import {
   type PermissionOverride,
   type Role,
 } from '@dental/domain';
+import { siteAccess } from '../../common/tenancy/site-access';
+import { z } from 'zod';
+import { IntegrationRegistry, ClinicConfig } from '../../common/config/clinic-config';
 import { Observable } from 'rxjs';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/database/prisma.service';
@@ -56,11 +59,23 @@ export class AuthGuard implements CanActivate {
       throw new AppError(401, 'TOKEN_EXPIRED', 'Su sesión venció. Vuelva a iniciar sesión.');
     }
     const m = await this.prisma.tenant(
-      (tx) =>
-        tx.clinicMembership.findFirst({
+      async (tx) => {
+        const member = await tx.clinicMembership.findFirst({
           where: { id: claims.mid, userId: claims.sub, active: true, clinic: { status: 'ACTIVE' } },
-          select: { role: true, permissionsOverride: true },
-        }),
+          select: { id: true, role: true, permissionsOverride: true },
+        });
+        return (
+          member && {
+            ...member,
+            branches: await siteAccess(
+              tx,
+              member,
+              req.headers['x-site-id'],
+              this.reflector.getAllAndOverride<Permission>(REQUIRED_PERMISSION, targets),
+            ),
+          }
+        );
+      },
       { clinicId: claims.cid, userId: claims.sub },
     );
     if (!m)
@@ -80,6 +95,7 @@ export class AuthGuard implements CanActivate {
       clinicId: claims.cid,
       userId: claims.sub,
       membershipId: claims.mid,
+      branches: m.branches,
       role: m.role as Role,
       permissionsOverride: (m.permissionsOverride as PermissionOverride | null) ?? null,
       mfaPending: claims.mfa_pending,
@@ -95,10 +111,39 @@ export class AuthGuard implements CanActivate {
 /** Ejecuta el handler dentro del contexto de tenant (AsyncLocalStorage). */
 @Injectable()
 export class TenantInterceptor implements NestInterceptor {
+  constructor(
+    private registry: IntegrationRegistry,
+    private config: ClinicConfig,
+  ) {}
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const ctx = context.switchToHttp().getRequest<Req>().tenant;
-    if (!ctx) return next.handle();
-    return new Observable((sub) => tenantStorage.run(ctx, () => next.handle().subscribe(sub)));
+    const req = context
+      .switchToHttp()
+      .getRequest<
+        Req & { path: string; params: Record<string, string>; query: Record<string, string> }
+      >();
+    const ctx = req.tenant;
+    return new Observable((sub) => {
+      let subscription: ReturnType<Observable<unknown>['subscribe']> | undefined;
+      const execute = () => {
+        if (!sub.closed) subscription = next.handle().subscribe(sub);
+      };
+      const run = async () => {
+        let clinicId = ctx?.clinicId ?? z.uuid().safeParse(req.params.clinicId).data;
+        if (!clinicId && /\/(manychat|import-spend|webhooks\/deuna)$/.test(req.path)) {
+          clinicId =
+            z.uuid().optional().parse(req.query.clinicId) ?? this.config.get('CHANNEL_CLINIC_ID');
+          if (!clinicId) {
+            const ids = await this.registry.configured();
+            if (ids.length === 1) clinicId = ids[0];
+          }
+        }
+        if (clinicId && !req.path.includes('/auth/')) await this.registry.run(clinicId, execute);
+        else execute();
+      };
+      const task = ctx ? tenantStorage.run(ctx, run) : run();
+      void task.catch((err) => sub.error(err));
+      return () => subscription?.unsubscribe();
+    });
   }
 }
 

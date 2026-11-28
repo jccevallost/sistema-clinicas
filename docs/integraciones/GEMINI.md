@@ -8,9 +8,9 @@ Las condiciones estándar de la Gemini Developer API excluyen la práctica clín
 
 La retención para supervisión de abusos depende de las condiciones y funciones de la cuenta. La nota que lee el paciente debe describir las condiciones verificadas para el proyecto contratado. [Retención de datos de Google Cloud](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention)
 
-## Configuración en el servidor de la clínica
+## Configuración en Integraciones de la clínica
 
-| Variable | Uso |
+| Parámetro | Uso |
 | --- | --- |
 | `GEMINI_VERTEX_PROJECT` | Identificador del proyecto con facturación, API `aiplatform.googleapis.com` habilitada y permiso para invocar el modelo mediante Application Default Credentials. |
 | `GEMINI_VERTEX_REGION` | `us` para procesamiento en Estados Unidos o `eu` para la Unión Europea. La segunda opción abarca varios países. |

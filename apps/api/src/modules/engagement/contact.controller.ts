@@ -11,7 +11,7 @@ import {
   Post,
   Put,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../common/config/clinic-config';
 import { Throttle } from '@nestjs/throttler';
 import { effectiveGrant } from '@dental/domain';
 import { addDays, localDay, type PracticeData } from '@dental/shared';
@@ -38,6 +38,7 @@ import { OutreachService } from './outreach.service';
 
 const Inbound = z.object({
   channel: z.enum(['WhatsApp', 'Instagram', 'Messenger']),
+  siteId: z.uuid().optional(),
   contactId: z.string().trim().min(1).max(120),
   name: z.string().trim().min(1).max(80),
   text: z.string().trim().min(1).max(1200),
@@ -79,19 +80,24 @@ const normalize = (s: string) =>
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-function fullAccess(write = false) {
+function canManageContact(write = false) {
   const ctx = currentTenant();
-  if (
-    effectiveGrant(ctx.role, write ? 'schedule:write' : 'schedule:read', ctx.permissionsOverride)
-      ?.scope !== 'ALL' ||
-    effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride)?.scope !== 'ALL'
-  )
+  return [
+    write ? ('schedule:write' as const) : ('schedule:read' as const),
+    'patient:read_demographics' as const,
+  ].every((permission) => {
+    const grant = effectiveGrant(ctx.role, permission, ctx.permissionsOverride);
+    return grant?.scope === 'ALL' || grant?.scope === 'SITE';
+  });
+}
+function fullAccess(write = false) {
+  if (!canManageContact(write))
     throw new AppError(
       403,
       'CONTACT_SCOPE',
       'La bandeja de recepción requiere acceso a la agenda completa y a los datos de contacto.',
     );
-  return ctx;
+  return currentTenant();
 }
 function portal(id: string, origin = '', extra = '') {
   return origin + '/reservar/' + id + extra;
@@ -112,17 +118,14 @@ export class ContactController {
   constructor(
     private readonly db: PrismaService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
     private readonly outreach: OutreachService,
   ) {}
   @Get('status')
   @RequirePermission('schedule:read')
   async status() {
     const ctx = currentTenant();
-    const fullAccess =
-      effectiveGrant(ctx.role, 'schedule:read', ctx.permissionsOverride)?.scope === 'ALL' &&
-      effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride)?.scope ===
-        'ALL';
+    const fullAccess = canManageContact();
     const urgent = fullAccess
       ? await this.db.tenant((tx) =>
           tx.engagementEntry.count({
@@ -325,7 +328,7 @@ export class ContactController {
   }
 
   private async respond(clinicId: string, input: Inbound, demo: boolean) {
-    const key = createHash('sha256')
+    const legacyKey = createHash('sha256')
       .update(JSON.stringify([demo, input.channel, input.contactId]))
       .digest('hex');
     const origin = demo ? '' : this.config.getOrThrow<string>('PATIENT_BOOKING_ORIGIN');
@@ -333,6 +336,21 @@ export class ContactController {
     const intent = classifier === 'other' ? await this.modelIntent(input.text) : classifier;
     return this.db.tenant(async (tx) => {
       const clinic = await activeClinic(tx, clinicId);
+      const scope = demo ? currentTenant().branches?.scope : input.siteId;
+      const site = await tx.site.findFirst({
+        where: { status: 'ACTIVE', id: scope && scope !== 'all' ? scope : undefined },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      if (!site) throw new AppError(400, 'SITE_INVALID', 'Seleccione una sucursal activa.');
+      await tx.$executeRaw`SELECT set_config('app.site_scope',${site.id},true)`;
+      const prior = await tx.engagementEntry.findFirst({
+        where: { kind: 'THREAD', key: legacyKey },
+      });
+      const key = prior
+        ? legacyKey
+        : createHash('sha256')
+            .update(site.id + ':' + legacyKey)
+            .digest('hex');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${clinicId + ':' + key},0))`;
       const where = { clinicId, kind: 'THREAD', key };
       const row = await tx.engagementEntry.findUnique({ where: { clinicId_kind_key: where } });
@@ -393,7 +411,7 @@ export class ContactController {
         if (touch) thread.touchId = touch.id;
       }
       const s = normalize(input.text),
-        today = localDay();
+        today = localDay(new Date(), site.timezone);
       if (/por la tarde|las tardes|despues de mediodia/.test(s)) thread.period = 'afternoon';
       if (/por la manana|las mananas|temprano/.test(s)) thread.period = 'morning';
       if (/cualquier hora|sin preferencia/.test(s)) thread.period = 'any';
@@ -423,6 +441,7 @@ export class ContactController {
           expires > Date.now() &&
           (
             await available(tx, clinicId, localDay(new Date(slot.startsAt)), {
+              at: slot.startsAt,
               memberId: slot.memberId,
             })
           ).some(
@@ -546,7 +565,7 @@ export class ContactController {
           pick = choices.find((c) => {
             const h = Number(
               new Intl.DateTimeFormat('en-GB', {
-                timeZone: 'America/Guayaquil',
+                timeZone: c.timezone,
                 hour: '2-digit',
               }).format(new Date(c.startsAt)),
             );
@@ -593,7 +612,7 @@ export class ContactController {
             month: 'long',
             hour: '2-digit',
             minute: '2-digit',
-            timeZone: 'America/Guayaquil',
+            timeZone: pick.timezone,
           }).format(new Date(pick.startsAt));
           reply =
             'Hay disponibilidad el ' +

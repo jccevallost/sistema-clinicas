@@ -1,3 +1,4 @@
+import { siteInstant } from '@dental/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -63,6 +64,7 @@ export function QuickNotes({ patientId }: { patientId: string }) {
 }
 
 export function QuickConsult({ offlineOnly = false }: { offlineOnly?: boolean }) {
+  const [recovering, setRecovering] = useState(false);
   const context = useQuery({
     queryKey: ['quick-context'],
     queryFn: () => api<ConsultContext>('/quick-consult/context'),
@@ -76,13 +78,14 @@ export function QuickConsult({ offlineOnly = false }: { offlineOnly?: boolean })
     );
   return (
     <Workspace
-      key={context.data ? vaultId(context.data) : 'local'}
-      current={offlineOnly ? undefined : context.data}
+      key={!recovering && context.data ? vaultId(context.data) : 'local'}
+      onRecover={recovering || offlineOnly ? undefined : () => setRecovering(true)}
+      current={offlineOnly || recovering ? undefined : context.data}
     />
   );
 }
 
-function Workspace({ current }: { current?: ConsultContext }) {
+function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover?: () => void }) {
   const online = useConnection();
   const qc = useQueryClient();
   const [vaults, setVaults] = useState<VaultInfo[]>([]);
@@ -148,11 +151,22 @@ function Workspace({ current }: { current?: ConsultContext }) {
     setError('');
     try {
       const live = await api<ConsultContext>('/quick-consult/context');
-      if (vaultId(live) !== vaultId(latest.current.contents.context))
+      const saved = latest.current.contents.context;
+      const legacy =
+        !saved.siteId && live.clinicId === saved.clinicId && live.memberId === saved.memberId;
+      if (!legacy && vaultId(live) !== vaultId(saved))
         throw new Error(
           'Vuelva a iniciar sesión en la clínica y con el usuario que guardó estos borradores.',
         );
       for (const job of latest.current.contents.queue.filter((j) => !j.conflict)) {
+        if (
+          legacy &&
+          job.body.appointment &&
+          !live.chairs.some((c) => c.id === job.body.appointment?.data.chairId)
+        ) {
+          setError('Quedan borradores de otra sucursal. Selecciónela para sincronizarlos.');
+          continue;
+        }
         try {
           const receipt = await api<QuickConsultReceipt>('/quick-consult/sync', {
             method: 'POST',
@@ -279,6 +293,13 @@ function Workspace({ current }: { current?: ConsultContext }) {
             Se guardan cifrados los pacientes que elijas y las consultas pendientes. Necesitarás la
             misma frase para recuperarlos.
           </p>
+          {current && vaults.some((v) => v.id === current.clinicId + '/' + current.memberId) && (
+            <p>
+              <button type="button" className="text-button" onClick={onRecover}>
+                Recuperar consultas guardadas antes de asignar las sucursales
+              </button>
+            </p>
+          )}
           <form className="form-grid" onSubmit={unlock}>
             {!current && (
               <Field label="Espacio de trabajo">
@@ -538,7 +559,11 @@ function ConsultForm({
               memberId: val('doctor'),
               data: {
                 chairId: val('chair'),
-                startsAt: val('time') + ':00-05:00',
+                startsAt: siteInstant(
+                  val('time').slice(0, 10),
+                  val('time').slice(11, 16),
+                  ctx.chairs.find((c) => c.id === val('chair'))?.site.timezone,
+                ),
                 status: 'PENDING',
                 reason: val('reason'),
                 minutes: Number(val('minutes')),

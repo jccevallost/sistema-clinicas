@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Inject, Injectable } from '@nestjs/common';
+import { ClinicConfig } from '../../common/config/clinic-config';
 import { AppError } from '../../common/http/app-error';
 export type OperationalSummary = {
   citasHoy: number;
@@ -9,7 +9,9 @@ export type OperationalSummary = {
 };
 @Injectable()
 export class AssistantService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    @Inject(ClinicConfig) private readonly config: Pick<ClinicConfig, 'get' | 'getOrThrow'>,
+  ) {}
   status() {
     return {
       ready:

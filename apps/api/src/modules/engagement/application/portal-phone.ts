@@ -1,6 +1,6 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../../common/config/clinic-config';
 import { normalizeEcuadorPhone } from '@dental/shared';
 import { z } from 'zod';
 import { AppError } from '../../../common/http/app-error';
@@ -32,7 +32,7 @@ type Receipt = {
 export class PortalPhone {
   constructor(
     private readonly db: PrismaService,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
   ) {}
   private get secret() {
     return this.config.getOrThrow<string>('BOOKING_LINK_SECRET');
@@ -41,12 +41,19 @@ export class PortalPhone {
     return createHmac('sha256', this.secret).update(value).digest('hex');
   }
 
-  async issue(clinicId: string, phone: string) {
+  async issue(clinicId: string, phone: string, siteId?: string) {
     const phoneKey = this.digest('phone:' + clinicId + phone);
     const challengeId = randomUUID(),
       code = String(randomInt(0, 1000000)).padStart(6, '0');
-    await this.db.tenant(async (tx) => {
+    const sender = await this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
+      const site = siteId
+        ? await tx.site.findFirst({
+            where: { id: siteId, status: 'ACTIVE' },
+            select: { whatsappPhoneId: true },
+          })
+        : null;
+      if (siteId && !site) throw new AppError(400, 'SITE_INVALID', 'Sucursal no disponible.');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${phoneKey},0))`;
       const count = await tx.engagementEntry.count({
         where: {
@@ -62,6 +69,7 @@ export class PortalPhone {
           id: challengeId,
           clinicId,
           kind: 'PORTAL_OTP',
+          siteId,
           key: challengeId,
           data: {
             phoneKey,
@@ -71,12 +79,19 @@ export class PortalPhone {
           },
         },
       });
+      return site?.whatsappPhoneId ?? this.config.get<string>('META_PHONE_ID');
     }, publicContext(clinicId));
-    await this.deliver(clinicId, phone, challengeId, code);
+    await this.deliver(clinicId, phone, challengeId, code, sender);
     return { challengeId };
   }
 
-  private async deliver(clinicId: string, phone: string, id: string, code: string) {
+  private async deliver(
+    clinicId: string,
+    phone: string,
+    id: string,
+    code: string,
+    sender?: string,
+  ) {
     if (this.config.get('WHATSAPP_PROVIDER') !== 'cloud') {
       if (this.config.get('NODE_ENV') === 'production') throw this.unavailable();
       console.info('[Portal OTP local]', id, code);
@@ -90,7 +105,7 @@ export class PortalPhone {
         'https://graph.facebook.com/' +
           this.config.get('META_GRAPH_VERSION') +
           '/' +
-          this.config.get('META_PHONE_ID') +
+          sender +
           '/messages',
         {
           method: 'POST',

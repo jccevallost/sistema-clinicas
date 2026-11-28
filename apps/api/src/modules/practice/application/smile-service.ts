@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../../common/config/clinic-config';
 import { GoogleAuth } from 'google-auth-library';
 import { localDay } from '@dental/shared';
 import { PrismaService, type Tx } from '../../../common/database/prisma.service';
@@ -45,7 +45,7 @@ export class SmileService {
     private readonly db: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StoragePort,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
     private readonly policy: SmilePolicy,
     private readonly cloud: SmileCloud,
   ) {}

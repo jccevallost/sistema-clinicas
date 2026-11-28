@@ -10,7 +10,7 @@ import { seedOperations } from './modules/operations/demo-seed';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { addDays, localDay, type RecordKind } from '@dental/shared';
+import { siteInstant, addDays, localDay, type RecordKind } from '@dental/shared';
 import { AuditService } from './common/audit/audit.service';
 import { MODULE_CODES, type Role } from '@dental/domain';
 import { PrismaClient } from './generated/prisma/client';
@@ -43,10 +43,10 @@ async function clinic(
       slug,
       name,
       brandColors: { primary: '#0b5fa5', accent: '#11a683' },
-      deploymentMode: 'SAAS',
+      deploymentMode: 'DEDICATED',
       settings: { sessionIdleMinutes: 30, messagingWindow: { start: '08:00', end: '19:00' } },
     },
-    update: {},
+    update: { deploymentMode: 'DEDICATED' },
   });
   for (const m of MODULE_CODES) {
     await db.clinicModule.upsert({
@@ -70,9 +70,7 @@ async function main() {
   const quito = await clinic('demo-quito', 'Clínica Dental Demo — Quito', [
     { name: 'La Carolina', address: 'Av. Amazonas y Naciones Unidas, Quito', chairs: 3 },
     { name: 'Cumbayá', address: 'Av. Interoceánica, Cumbayá', chairs: 2 },
-  ]);
-  const valle = await clinic('demo-valle', 'Clínica Demo Valle', [
-    { name: 'Los Chillos', address: 'San Rafael, Valle de los Chillos', chairs: 2 },
+    { name: 'Guayaquil', address: 'Kennedy Norte, Guayaquil', chairs: 2 },
   ]);
 
   const team: Array<{
@@ -109,7 +107,7 @@ async function main() {
       name: 'Dra. Carolina Mena',
       role: 'SPECIALIST',
       specialty: 'Cirugía e implantes',
-      clinics: [quito.id, valle.id],
+      clinics: [quito.id],
     },
     {
       email: 'recepcion@demo.test',
@@ -126,15 +124,15 @@ async function main() {
     },
     {
       email: 'direccion.demo@demo.test',
-      name: 'Dirección de clínicas (demo)',
+      name: 'Dirección de la clínica (demo)',
       role: 'OWNER',
-      clinics: [quito.id, valle.id],
+      clinics: [quito.id],
     },
     {
       email: 'dueno.valle@demo.test',
       name: 'Dr. Esteban Ortiz',
-      role: 'OWNER',
-      clinics: [valle.id],
+      role: 'DENTIST',
+      clinics: [quito.id],
     },
   ];
   const accessFile = join(__dirname, '..', '..', '..', '.local', 'ACCESOS-PLATAFORMA.md');
@@ -165,11 +163,27 @@ async function main() {
         });
       })());
     for (const clinicId of t.clinics) {
-      await db.clinicMembership.upsert({
+      const membership = await db.clinicMembership.upsert({
         where: { clinicId_userId: { clinicId, userId: user.id } },
         create: { clinicId, userId: user.id, role: t.role, specialty: t.specialty },
         update: {},
       });
+      if (t.role === 'SPECIALIST') {
+        const sites = await db.site.findMany({ where: { clinicId, status: 'ACTIVE' } });
+        await db.memberSite.createMany({
+          data: sites.map((s) => ({ clinicId, membershipId: membership.id, siteId: s.id })),
+          skipDuplicates: true,
+        });
+      }
+      const legacy = await db.clinic.findUnique({
+        where: { slug: 'demo-valle' },
+        select: { id: true },
+      });
+      if (legacy)
+        await db.clinicMembership.updateMany({
+          where: { clinicId: legacy.id, userId: user.id, active: true },
+          data: { active: false },
+        });
     }
     lines.push(`| ${t.name} | ${t.role} | ${t.email} | \`${password}\` |`);
   }
@@ -215,6 +229,7 @@ async function main() {
     const today = localDay();
     const audit = new AuditService();
     await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.site_scope',${chairs[0]!.siteId},true)`;
       const put = async (
         kind: RecordKind,
         data: object,
@@ -238,9 +253,7 @@ async function main() {
         await put(
           'APPOINTMENT',
           {
-            startsAt: new Date(
-              `${today}T${String(9 + i).padStart(2, '0')}:00:00-05:00`,
-            ).toISOString(),
+            startsAt: siteInstant(today, String(9 + i).padStart(2, '0') + ':00'),
             minutes: i % 2 ? 45 : 30,
             chairId: chairs[i % chairs.length]!.id,
             reason: [
@@ -411,6 +424,10 @@ async function main() {
   const demoDoctor = await db.user.findUnique({ where: { email: 'duena@demo.test' } });
   if (demoPatient && demoDoctor)
     await db.$transaction(async (tx) => {
+      const site = await tx.site.findFirstOrThrow({
+        where: { clinicId: quito.id, name: 'La Carolina' },
+      });
+      await tx.$executeRaw`SELECT set_config('app.site_scope',${site.id},true)`;
       const title = 'Valoración facial de demostración';
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'seed:facial:' + quito.id},0))`;
       if (
@@ -480,7 +497,6 @@ async function main() {
   await seedContact(db, quito.id);
   await seedDemoFunnel(db, quito.id);
   await seedOperations(db, quito.id);
-  await seedOperations(db, valle.id);
 
   const dir = join(__dirname, '..', '..', '..', '.local');
   mkdirSync(dir, { recursive: true });
@@ -501,7 +517,7 @@ async function main() {
     { mode: 0o600 },
   );
   console.log(
-    `Seed listo: 2 clínicas, ${team.length} usuarios, ${patients.length} pacientes. Accesos en .local/ACCESOS-PLATAFORMA.md`,
+    `Demo lista: una clínica con ${await db.site.count({ where: { clinicId: quito.id, status: 'ACTIVE' } })} sucursales, ${team.length} usuarios, ${patients.length} pacientes. Accesos en .local/ACCESOS-PLATAFORMA.md`,
   );
 }
 

@@ -6,10 +6,12 @@ import { Feedback } from './PracticeUI';
 type Request = <T>(path: string, body: unknown) => Promise<T>;
 export function VerifyBookingPhone({
   request,
+  siteId,
   verified,
   initialPhone,
   onVerified,
 }: {
+  siteId?: string;
   initialPhone: string;
   request: Request;
   verified: boolean;
@@ -19,7 +21,7 @@ export function VerifyBookingPhone({
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState('');
   const send = useMutation({
-    mutationFn: () => request<{ challengeId: string }>('/phone', { phone }),
+    mutationFn: () => request<{ challengeId: string }>('/phone', { phone, siteId }),
     onSuccess: (r) => {
       setChallenge(r.challengeId);
       setCode('');

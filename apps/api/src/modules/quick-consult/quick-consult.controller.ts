@@ -1,3 +1,4 @@
+import { visibleDoctors } from '../../common/tenancy/site-access';
 import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -82,7 +83,8 @@ export class QuickConsultController {
               clinicId: ctx.clinicId,
               active: true,
               role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
-              ...(schedule.scope !== 'ALL' ? { id: ctx.membershipId } : {}),
+              ...visibleDoctors(currentTenant().branches?.scope),
+              ...(['OWN', 'ASSIGNED'].includes(schedule.scope) ? { id: ctx.membershipId } : {}),
             },
             select: { id: true, user: { select: { fullName: true } } },
           })
@@ -90,12 +92,18 @@ export class QuickConsultController {
       const chairs = schedule
         ? await tx.chair.findMany({
             where: { active: true, site: { status: 'ACTIVE' } },
-            select: { id: true, name: true, site: { select: { name: true } } },
+            select: {
+              id: true,
+              name: true,
+              site: { select: { id: true, name: true, timezone: true } },
+            },
           })
         : [];
       return {
         clinicId: ctx.clinicId,
         memberId: ctx.membershipId,
+        siteId: ctx.branches?.scope,
+        siteName: ctx.branches?.sites.find((s) => s.id === ctx.branches?.scope)?.name,
         clinicName: clinic.name,
         userName: team.user.fullName,
         canCreate: !!grant('patient:write'),
@@ -157,6 +165,8 @@ export class QuickConsultController {
     if (body.patient.mode === 'new') need.push('patient:write');
     if (need.some((p) => !grant(p)))
       throw new AppError(403, 'FORBIDDEN', 'Sus permisos actuales impiden guardar esta consulta.');
+    if (ctx.branches?.scope === 'all' && ctx.branches.sites.length > 1)
+      throw new AppError(400, 'SITE_REQUIRED', 'Seleccione la sucursal para guardar la consulta.');
     const key = 'quick:' + body.operationId;
     const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
     return this.prisma.tenant(async (tx) => {
@@ -211,7 +221,10 @@ export class QuickConsultController {
       if (body.quote) receipt.quoteId = await save('QUOTE', body.quote, null);
       if (body.appointment) {
         const { memberId, data } = body.appointment;
-        if (grant('schedule:write')?.scope !== 'ALL' && memberId !== ctx.membershipId)
+        if (
+          ['OWN', 'ASSIGNED'].includes(grant('schedule:write')?.scope ?? '') &&
+          memberId !== ctx.membershipId
+        )
           throw new AppError(403, 'FORBIDDEN', 'Solo puede agendar para su propio calendario.');
         const active = await tx.clinicMembership.findFirst({
           where: {
@@ -219,6 +232,7 @@ export class QuickConsultController {
             clinicId: ctx.clinicId,
             active: true,
             role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
+            ...visibleDoctors(currentTenant().branches?.scope),
           },
         });
         if (!active)

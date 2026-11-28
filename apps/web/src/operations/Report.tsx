@@ -94,17 +94,9 @@ export function ManagementReport() {
     enabled: !!from && !!to && from <= to,
     refetchInterval: 60_000,
   });
-  const [selected, setSelected] = useState('');
   const report = query.data;
   const clinics = report?.clinics ?? [];
-  const clinic =
-    clinics.find((c) => c.id === selected) ??
-    clinics.find((c) => c.id === me?.activeClinic.id) ??
-    clinics[0];
-  const cashRanking = clinics
-    .filter((c) => c.movements)
-    .sort((a, b) => b.income - b.expense - (a.income - a.expense) || a.name.localeCompare(b.name));
-  const leader = cashRanking[0];
+  const clinic = clinics[0];
   const siteRanking =
     clinic?.sites
       .filter((s) => s.movements)
@@ -124,17 +116,6 @@ export function ManagementReport() {
     <div className="stack">
       <div className="card ops-filters">
         <PeriodFields {...dates} />
-        {clinics.length > 1 && (
-          <Field label="Clínica para el detalle">
-            <select value={clinic?.id ?? ''} onChange={(e) => setSelected(e.target.value)}>
-              {clinics.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
         <Button
           variant="secondary"
           disabled={!report || !clinics.length}
@@ -322,51 +303,8 @@ export function ManagementReport() {
               odontograma se agrupan por su última actualización.
             </p>
           </section>
-          <section className="card">
-            <h2>Comparación de clínicas</h2>
-            <p className="muted">
-              {cashRanking.length > 1 && leader
-                ? leader.name + ' registra el mayor resultado de caja del período.'
-                : 'La comparación incluye tus clínicas con acceso financiero.'}
-            </p>
-            <SiteTableForClinics rows={clinics} />
-          </section>
         </>
       )}
-    </div>
-  );
-}
-function SiteTableForClinics({ rows }: { rows: OperationsReport['clinics'] }) {
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Clínica</th>
-            <th>Ingresos</th>
-            <th>Gastos</th>
-            <th>Resultado</th>
-            <th>Margen de caja</th>
-            <th>Contribución con costo registrado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.id}>
-              <td>{c.name}</td>
-              <td>{money(c.income)}</td>
-              <td>{money(c.expense)}</td>
-              <td>{money(c.income - c.expense)}</td>
-              <td>{margin(c.income, c.expense)}</td>
-              <td>
-                {c.contribution.length
-                  ? money(c.contribution.reduce((n, t) => n + t.income - t.cost, 0))
-                  : 'Sin costos registrados'}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

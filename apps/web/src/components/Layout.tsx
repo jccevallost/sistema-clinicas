@@ -1,8 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, useLocation, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+
 import { ROLE_LABELS, type Permission } from '@dental/domain';
-import { api, setAccessToken, type Session } from '../api';
+import { chooseSite } from '../api';
 import { can, useMe, useSessionActions } from '../session';
 import { Icon, type IconName } from './Icon';
 
@@ -154,7 +154,7 @@ const NAV: Item[] = [
 ];
 export function Layout() {
   const me = useMe();
-  const qc = useQueryClient();
+
   const { logout } = useSessionActions();
   const location = useLocation();
   const navigate = useNavigate();
@@ -178,15 +178,6 @@ export function Layout() {
       (!i.permission || can(data, i.permission)) &&
       (!i.anyPermission || i.anyPermission.some((p) => can(data, p))),
   );
-  async function switchClinic(clinicId: string) {
-    const s = await api<Session>('/auth/switch-clinic', {
-      method: 'POST',
-      body: JSON.stringify({ clinicId }),
-    });
-    setAccessToken(s.accessToken);
-    qc.clear();
-    navigate('/');
-  }
   const initials = data.user.fullName
     .split(' ')
     .filter((s) => !s.includes('.'))
@@ -260,6 +251,26 @@ export function Layout() {
             />
           </form>
           <div className="top-actions">
+            {data.branches.sites.length > 0 && (
+              <label className="site-picker">
+                <Icon name="settings" size={17} />
+                <select
+                  aria-label="Sucursal activa"
+                  value={data.branches.scope}
+                  onChange={(e) => {
+                    chooseSite(e.target.value);
+                    window.location.reload();
+                  }}
+                >
+                  {data.branches.all && <option value="all">Todas las sucursales</option>}
+                  {data.branches.sites.map((site) => (
+                    <option key={site.id} value={site.id}>
+                      {site.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {can(data, 'schedule:read') && (
               <Link
                 className="icon-button"
@@ -280,25 +291,18 @@ export function Layout() {
             </button>
           </div>
         </header>
-        {data.clinics.length > 1 && (
-          <div className="clinic-switch">
-            <label>
-              Clínica activa{' '}
-              <select
-                aria-label="Clínica activa"
-                value={data.activeClinic.id}
-                onChange={(e) => void switchClinic(e.target.value)}
-              >
-                {data.clinics.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {ROLE_LABELS[c.role]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
         <main className="content" id="contenido">
+          {data.branches.sites.some(
+            (s) =>
+              s.id === data.branches.scope &&
+              s.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ) && (
+            <p className="muted small">
+              Los horarios corresponden a{' '}
+              {data.branches.sites.find((s) => s.id === data.branches.scope)?.timezone}. Tu
+              dispositivo usa {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+            </p>
+          )}
           {offline && (
             <p role="status" className="note warning">
               Sin conexión. Trabaja en la <Link to="/consulta-rapida">consulta rápida local</Link>{' '}

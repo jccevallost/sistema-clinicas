@@ -1,3 +1,4 @@
+import { useMe } from '../session';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE_LABELS, ROLES, type Role } from '@dental/domain';
@@ -9,11 +10,13 @@ type Member = {
   role: Role;
   active: boolean;
   specialty: string | null;
+  assignments: { siteId: string }[];
   user: { fullName: string; email: string; totpEnabled: boolean };
 };
 const ASSIGNABLE = ROLES.filter((r) => r !== 'PATIENT' && r !== 'LAB_EXTERNAL');
 
 export function Team() {
+  const { data: me } = useMe();
   const qc = useQueryClient();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const list = useQuery({
@@ -22,6 +25,12 @@ export function Team() {
   });
   const onError = (e: unknown) =>
     setMsg({ ok: false, text: e instanceof HttpError ? e.message : 'No se pudo guardar.' });
+  const assign = useMutation({
+    mutationFn: ({ id, siteIds }: { id: string; siteIds: string[] }) =>
+      api('/sites/assignments/' + id, { method: 'PUT', body: JSON.stringify({ siteIds }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['memberships'] }),
+    onError,
+  });
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
       api(`/memberships/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
@@ -37,7 +46,7 @@ export function Team() {
     onSuccess: () => {
       setMsg({
         ok: true,
-        text: 'Usuario agregado. Si el correo ya existía en otra clínica, se reutilizó la misma cuenta.',
+        text: 'Usuario agregado al equipo.',
       });
       void qc.invalidateQueries({ queryKey: ['memberships'] });
     },
@@ -47,10 +56,7 @@ export function Team() {
     <div className="stack">
       <div>
         <h1>Equipo y roles</h1>
-        <p className="lead">
-          Usuarios ilimitados. Un especialista puede trabajar en varias clínicas con un solo acceso;
-          cada clínica ve solo sus datos.
-        </p>
+        <p className="lead">Asigna a cada persona su rol y las sucursales donde trabaja.</p>
       </div>
       {msg && (
         <p className={msg.ok ? 'ok-box' : 'alert'} role="status">
@@ -63,6 +69,7 @@ export function Team() {
             <tr>
               <th>Persona</th>
               <th>Rol</th>
+              <th>Sucursales</th>
               <th>2FA</th>
               <th>Acceso</th>
             </tr>
@@ -90,6 +97,36 @@ export function Team() {
                       </option>
                     ))}
                   </select>
+                </td>
+                <td>
+                  {m.role === 'OWNER'
+                    ? 'Todas las sucursales'
+                    : me?.branches.sites.map((s) => {
+                        const ids = m.assignments.map((a) => a.siteId),
+                          checked = ids.includes(s.id);
+                        return (
+                          <label key={s.id} className="check">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={
+                                !me.branches.all ||
+                                assign.isPending ||
+                                (checked && ids.length === 1)
+                              }
+                              onChange={() =>
+                                assign.mutate({
+                                  id: m.id,
+                                  siteIds: checked
+                                    ? ids.filter((id) => id !== s.id)
+                                    : [...ids, s.id],
+                                })
+                              }
+                            />
+                            {s.name}
+                          </label>
+                        );
+                      })}
                 </td>
                 <td>
                   {m.user.totpEnabled ? (

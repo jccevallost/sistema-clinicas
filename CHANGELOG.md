@@ -1,5 +1,9 @@
 ## Sin publicar — 2026-11-28
 
+- Bloque C. Una clínica con tres sucursales en la demo, asignación de personal, selector de sede y reporte consolidado. La agenda interna y el portal convierten los horarios con la zona IANA del sillón. Los borradores locales se identifican por profesional y sucursal.
+- Configuración de canales cifrada en PostgreSQL, administración por permiso y números y horarios de mensajería por sede.
+- Se incorporaron los requisitos del catálogo y del presupuesto enlazado al diagnóstico. El bloque 16 precede al 15.
+
 - Bloque B. Reserva con verificación del celular y revisión de identidad, enlaces independientes de la sesión, archivos locales con cuota, limpieza de imágenes y antivirus opcional.
 - La ficha permite registrar y revocar el consentimiento específico para simulación de sonrisa, ajustar el recorte y reutilizar variantes. Integraciones muestra el consumo estimado. El envío a Google Cloud requiere un acuerdo particular para el uso clínico y un destino configurado.
 - Corregida la consulta de fichas por identificador de profesionales con pacientes asignados y la vinculación de archivos de una ficha provisional tras la revisión de identidad.

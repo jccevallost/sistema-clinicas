@@ -1,3 +1,4 @@
+import { IntegrationSettings } from '../components/IntegrationSettings';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { can, useMe } from '../session';
@@ -24,6 +25,7 @@ export function Integrations() {
   return (
     <main className="stack">
       <h1>Integraciones</h1>
+      <IntegrationSettings />
       <Feedback error={usage.error} />
       {current && (
         <section className="card">

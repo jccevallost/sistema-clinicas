@@ -9,8 +9,18 @@ import { Icon } from '../components/Icon';
 import { dateLabel, timeLabel } from '../practice';
 import './contact.css';
 
-type Slot = { memberId: string; doctor: string; site: string; startsAt: string; minutes: number };
+type Slot = {
+  chairId: string;
+  siteId: string;
+  timezone: string;
+  memberId: string;
+  doctor: string;
+  site: string;
+  startsAt: string;
+  minutes: number;
+};
 type Managed = {
+  timezone: string;
   startsAt: string;
   minutes: number;
   version: number;
@@ -118,7 +128,11 @@ export function OnlineBooking() {
   const [measureChat, setMeasureChat] = useState(false);
   const chat = useMutation({
     mutationFn: () =>
-      publicRequest<{ url: string }>(clinicId, '/chat', { tags: adTags, measure: measureChat }),
+      publicRequest<{ url: string }>(clinicId, '/chat', {
+        tags: adTags,
+        measure: measureChat,
+        siteId: selected?.siteId,
+      }),
     onSuccess: (r) => {
       window.location.assign(r.url);
     },
@@ -150,7 +164,9 @@ export function OnlineBooking() {
   const slots = (moving ? alternatives.data?.slots : info.data?.slots) ?? [],
     filtered = slots.filter((s) => moving || !member || s.memberId === member);
   const selected = filtered.find(
-    (s) => s.startsAt === chosen && (moving || !member || member === s.memberId),
+    (s) =>
+      (s.chairId + s.startsAt === chosen || s.startsAt === chosen) &&
+      (moving || !member || member === s.memberId),
   );
   function useToken(t: string) {
     history.replaceState(null, '', location.pathname + '#c=' + t);
@@ -163,6 +179,7 @@ export function OnlineBooking() {
         ...phoneProof,
         requestId,
         memberId: selected?.memberId,
+        siteId: selected?.siteId,
         startsAt: selected?.startsAt,
         reason: form.get('reason'),
         consent: form.has('consent'),
@@ -242,25 +259,27 @@ export function OnlineBooking() {
           </Field>
         )}
       </div>
-      <p className="muted small">Hora de Ecuador continental · America/Guayaquil</p>
+      <p className="muted small">Horas locales de cada sucursal</p>
       <div className="slot-picker">
         {filtered.map((s) => (
           <button
             type="button"
             className={s === selected ? 'slot chosen' : 'slot'}
-            key={s.memberId + s.startsAt}
+            key={s.memberId + s.chairId + s.startsAt}
             aria-pressed={s === selected}
             onClick={() => {
-              setChosen(s.startsAt);
+              setChosen(s.chairId + s.startsAt);
               setMember(s.memberId);
               setRequestId(crypto.randomUUID());
             }}
           >
-            <strong>{timeLabel(s.startsAt)}</strong>
+            <strong>{timeLabel(s.startsAt, s.timezone)}</strong>
             <small>
               {s.doctor} · {s.minutes} min
             </small>
-            <small>{s.site}</small>
+            <small>
+              {s.site} · {s.timezone}
+            </small>
           </button>
         ))}
       </div>
@@ -300,8 +319,8 @@ export function OnlineBooking() {
             <>
               <Status value={managed.data.status} />
               <h2>
-                {dateLabel(localDay(new Date(managed.data.startsAt)))} ·{' '}
-                {timeLabel(managed.data.startsAt)}
+                {dateLabel(localDay(new Date(managed.data.startsAt), managed.data.timezone))} ·{' '}
+                {timeLabel(managed.data.startsAt, managed.data.timezone)}
               </h2>
               <p>{managed.data.minutes} minutos · Ecuador continental</p>
               <p className="note">Guarda tu enlace privado para volver a esta cita.</p>
@@ -387,7 +406,8 @@ export function OnlineBooking() {
                 <hr />
                 <h2>Completa la reserva</h2>
                 <p>
-                  {dateLabel(day)} · {timeLabel(selected.startsAt)} · {selected.doctor}
+                  {dateLabel(day)} · {timeLabel(selected.startsAt, selected.timezone)} ·{' '}
+                  {selected.doctor}
                 </p>
                 <div className="form-grid">
                   {!invitation && (
@@ -424,6 +444,7 @@ export function OnlineBooking() {
                   </Field>
                 </div>
                 <VerifyBookingPhone
+                  siteId={selected?.siteId}
                   initialPhone={phoneProof.phone}
                   request={(path, body) => publicRequest(clinicId, path, body)}
                   verified={!!phoneProof.verification}

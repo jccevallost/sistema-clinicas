@@ -1,5 +1,7 @@
 # Modelo de datos
 
+Las migraciones multisucursal incorporan `member_sites`, `sites.timezone`, el emisor de WhatsApp por sede e `integration_settings` cifrado. Los registros clínicos operativos y las interacciones llevan `site_id` con clave compuesta de clínica. El historial anterior conserva la sede demostrable a partir del sillón o de una única sede histórica. Los registros ambiguos permanecen disponibles en el consolidado.
+
 Esquema lógico completo del prompt v2 (§7.1–§7.14).
 - **Implementado en la Fase 0** (migraciones `20261126001000_init` y `20261126001100_security`): §7.1 completo, §7.2 completo y las tablas transversales. Están marcados con ✔.
 - **Cada fase siguiente** agrega sus tablas con su propia migración y con las mismas convenciones. Una prueba de CI falla si una tabla nueva con `clinic_id` no tiene RLS.

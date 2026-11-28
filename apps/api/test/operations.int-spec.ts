@@ -99,7 +99,7 @@ afterAll(async () => {
   await db.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[userId, receptionId]]);
   await db.end();
 });
-it('concilia caja, producción y margen de tratamiento y compara solo membresías financieras', async () => {
+it('concilia caja, producción y margen de tratamiento y consolida solo las sucursales de la clínica activa', async () => {
   const income = {
     requestKey: randomUUID(),
     siteId: site,
@@ -139,7 +139,7 @@ it('concilia caja, producción y margen de tratamiento y compara solo membresía
       .set(auth())
       .expect(200)
   ).body;
-  expect(report.clinics.map((r: { id: string }) => r.id).sort()).toEqual(ids.slice(0, 2).sort());
+  expect(report.clinics.map((r: { id: string }) => r.id).sort()).toEqual([ids[0]]);
   const main = report.clinics.find((r: { id: string }) => r.id === ids[0]);
   expect(main).toMatchObject({
     income: 10105,

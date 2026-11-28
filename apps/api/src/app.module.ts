@@ -1,3 +1,4 @@
+import { ClinicConfigModule } from './common/config/clinic-config';
 import { LocalStorageModule } from './modules/files/local-storage';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -24,7 +25,8 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
  */
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ConfigModule.forRoot({ isGlobal: true, skipProcessEnv: true, validate: validateEnv }),
+    ClinicConfigModule,
     LocalStorageModule,
     DatabaseModule,
     CommonModule,

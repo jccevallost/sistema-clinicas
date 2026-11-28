@@ -2,7 +2,7 @@
 
 La ampliación de recepción digital, consulta sin conexión, marketing, imágenes y analítica se documenta en [Recepción y analítica](docs/RECEPCION_Y_ANALITICA.md).
 
-Plataforma multi-clínica, modular y configurable sin código para consultorios y clínicas de 1 a 6 profesionales. Funciona como **SaaS** ("Plan Clínica") o como **instancia propia** de una clínica, con el mismo código. Especificación: *Prompt maestro v2*.
+El panel gestiona una clínica con varias sucursales. El selector superior cambia la agenda y la operación a la sede elegida. Dirección puede elegir **Todas las sucursales** para consultar el consolidado. La demo incluye La Carolina, Cumbayá y Guayaquil.
 
 **Estado: demo clínica ampliada, en revisión; no lista para producción.** [Auditoría, alcance y pendientes comerciales](docs/AUDITORIA_Y_EVOLUCION.md). Documentos: [arquitectura](docs/ARQUITECTURA.md) · [modelo de datos](docs/MODELO_DATOS.md) · [decisiones](docs/DECISIONES.md) · [API](docs/API.md) · [operación](docs/RUNBOOK.md) · [cambios](CHANGELOG.md).
 

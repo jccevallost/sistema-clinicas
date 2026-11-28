@@ -71,7 +71,18 @@ export class ClinicsController {
           timezone: true,
           deploymentMode: true,
           settings: true,
-          sites: { select: { id: true, name: true, address: true } },
+          sites: {
+            where: { id: { in: currentTenant().branches?.sites.map((s) => s.id) ?? [] } },
+            select: {
+              id: true,
+              name: true,
+              address: true,
+              timezone: true,
+              phoneE164: true,
+              whatsappPhoneId: true,
+              openingHours: true,
+            },
+          },
           modules: { select: { moduleCode: true, enabled: true } },
         },
       }),
@@ -152,7 +163,9 @@ export class ClinicsController {
       period && /^\d{4}-\d{2}$/.test(period)
         ? period
         : new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'America/Guayaquil',
+            timeZone:
+              currentTenant().branches?.sites.find((s) => s.id === currentTenant().branches?.scope)
+                ?.timezone ?? 'America/Guayaquil',
             year: 'numeric',
             month: '2-digit',
           }).format(new Date());

@@ -1753,3 +1753,31 @@ code,
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.site-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(16rem, 36vw);
+}
+.site-picker select {
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.4rem;
+  width: 100%;
+  border: 1px solid #cedad7;
+  border-radius: 0.5rem;
+  background: white;
+}
+@media (max-width: 680px) {
+  .site-picker svg {
+    display: none;
+  }
+  .site-picker select {
+    font-size: 0.8rem;
+  }
+  .top-actions {
+    gap: 0.35rem;
+  }
+}

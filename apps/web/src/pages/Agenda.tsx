@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams, Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
-import type { PracticeRecord } from '@dental/shared';
+import { siteInstant, type PracticeRecord } from '@dental/shared';
 import { api } from '../api';
 import { can, useMe } from '../session';
 import { addDays, dateLabel, localDay, timeLabel } from '../practice';
@@ -32,7 +32,10 @@ export function AppointmentForm({
   appointment?: PracticeRecord<'APPOINTMENT'>;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const { data: me } = useMe();
+  const activeZone = me?.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
   const resources = useResources();
+  const zone = (id?: string) => resources.data?.chairs.find((c) => c.id === id)?.site.timezone;
   const patients = useQuery({
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
@@ -50,7 +53,11 @@ export function AppointmentForm({
         patientId: appointment?.patientId ?? String(f.get('patient')),
         memberId: appointment?.memberId ?? String(f.get('doctor')),
         data: {
-          startsAt: new Date(`${f.get('day')}T${f.get('time')}:00-05:00`).toISOString(),
+          startsAt: siteInstant(
+            String(f.get('day')),
+            String(f.get('time')),
+            zone(String(f.get('chair'))),
+          ),
           minutes: Number(f.get('minutes')),
           chairId: String(f.get('chair')),
           reason: String(f.get('reason')),
@@ -74,8 +81,8 @@ export function AppointmentForm({
               const form = formRef.current;
               if (!form) return;
               for (const [name, value] of Object.entries({
-                day: localDay(new Date(s.startsAt)),
-                time: timeLabel(s.startsAt),
+                day: localDay(new Date(s.startsAt), s.timezone),
+                time: timeLabel(s.startsAt, s.timezone),
                 chair: s.chairId,
                 minutes: String(appointment.data.minutes),
               })) {
@@ -120,9 +127,11 @@ export function AppointmentForm({
             <input
               name="day"
               type="date"
-              min={localDay()}
+              min={localDay(new Date(), activeZone)}
               defaultValue={
-                appointment ? localDay(new Date(appointment.data.startsAt)) : localDay()
+                appointment
+                  ? localDay(new Date(appointment.data.startsAt), zone(appointment.data.chairId))
+                  : localDay(new Date(), activeZone)
               }
               required
             />
@@ -131,7 +140,11 @@ export function AppointmentForm({
             <input
               name="time"
               type="time"
-              defaultValue={appointment ? timeLabel(appointment.data.startsAt) : '09:00'}
+              defaultValue={
+                appointment
+                  ? timeLabel(appointment.data.startsAt, zone(appointment.data.chairId))
+                  : '09:00'
+              }
               required
             />
           </Field>
@@ -206,7 +219,9 @@ export function AppointmentForm({
 export function Agenda() {
   const { data: me } = useMe();
   const [params, setParams] = useSearchParams();
-  const [day, setDay] = useState(localDay());
+  const activeZone = me?.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
+  const [selectedDay, setDay] = useState('');
+  const day = selectedDay || localDay(new Date(), activeZone);
   const [doctor, setDoctor] = useState('all');
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [show, setShow] = useState(params.has('nuevo'));
@@ -214,6 +229,7 @@ export function Agenda() {
   const [reschedule, setReschedule] = useState<PracticeRecord<'APPOINTMENT'> | null>(null);
   const appointments = useRecords('APPOINTMENT');
   const resources = useResources();
+  const zone = (id?: string) => resources.data?.chairs.find((c) => c.id === id)?.site.timezone;
   const patients = useQuery({
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
@@ -223,7 +239,8 @@ export function Agenda() {
   const rows = (appointments.data ?? [])
     .filter(
       (a) =>
-        localDay(new Date(a.data.startsAt)) === day && (doctor === 'all' || a.memberId === doctor),
+        localDay(new Date(a.data.startsAt), zone(a.data.chairId)) === day &&
+        (doctor === 'all' || a.memberId === doctor),
     )
     .sort((a, b) => a.data.startsAt.localeCompare(b.data.startsAt));
   const patientName = (id: string | null) => {
@@ -276,7 +293,7 @@ export function Agenda() {
             >
               <Icon name="chevron" />
             </button>
-            <Button variant="secondary" onClick={() => setDay(localDay())}>
+            <Button variant="secondary" onClick={() => setDay('')}>
               Hoy
             </Button>
             <input
@@ -344,7 +361,9 @@ export function Agenda() {
                   {rows
                     .filter((a) => a.memberId === d.id)
                     .map((a) => {
-                      const time = timeLabel(a.data.startsAt).split(':').map(Number);
+                      const time = timeLabel(a.data.startsAt, zone(a.data.chairId))
+                        .split(':')
+                        .map(Number);
                       const top = ((time[0] ?? 0) - 8) * 90 + (time[1] ?? 0) * 1.5;
                       if (top < 0 || top >= 990) return null;
                       return (
@@ -359,7 +378,7 @@ export function Agenda() {
                         >
                           <strong>{patientName(a.patientId)}</strong>
                           <small>
-                            {timeLabel(a.data.startsAt)} · {a.data.reason}
+                            {timeLabel(a.data.startsAt, zone(a.data.chairId))} · {a.data.reason}
                           </small>
                           {a.data.minutes >= 45 && (
                             <small>
@@ -385,7 +404,9 @@ export function Agenda() {
           <div style={{ padding: '0 24px' }}>
             {rows.map((a) => (
               <div className="appointment-row" key={a.id}>
-                <span className="appointment-time">{timeLabel(a.data.startsAt)}</span>
+                <span className="appointment-time">
+                  {timeLabel(a.data.startsAt, zone(a.data.chairId))}
+                </span>
                 <span className="time-track" />
                 <div className="details">
                   <strong>{patientName(a.patientId)}</strong>
@@ -446,8 +467,8 @@ export function Agenda() {
             <dl className="kv">
               <dt>Fecha y hora</dt>
               <dd>
-                {dateLabel(localDay(new Date(selected.data.startsAt)))} ·{' '}
-                {timeLabel(selected.data.startsAt)}
+                {dateLabel(localDay(new Date(selected.data.startsAt), zone(selected.data.chairId)))}{' '}
+                · {timeLabel(selected.data.startsAt, zone(selected.data.chairId))}
               </dd>
               <dt>Duración</dt>
               <dd>{selected.data.minutes} minutos</dd>

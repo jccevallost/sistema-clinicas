@@ -38,9 +38,16 @@ export function MyDay() {
   });
   if (!me) return null;
   if (me.mfaPending) return <Navigate to="/seguridad" replace />;
-  const today = localDay();
+  const activeZone = me.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
+  const chairZone = (id: string) =>
+    resources.data?.chairs.find((c) => c.id === id)?.site.timezone ?? activeZone;
+  const today = localDay(new Date(), activeZone);
   const rows = (appointments.data ?? [])
-    .filter((a) => localDay(new Date(a.data.startsAt)) === today && a.data.status !== 'CANCELLED')
+    .filter(
+      (a) =>
+        localDay(new Date(a.data.startsAt), chairZone(a.data.chairId)) ===
+          localDay(new Date(), chairZone(a.data.chairId)) && a.data.status !== 'CANCELLED',
+    )
     .sort((a, b) => a.data.startsAt.localeCompare(b.data.startsAt));
   const pending = recalls.data?.filter((r) => r.data.status === 'PENDING') ?? [];
   const completed = rows.filter((a) => a.data.status === 'COMPLETED').length;
@@ -161,7 +168,9 @@ export function MyDay() {
           </div>
           {rows.slice(0, 6).map((a) => (
             <div className="appointment-row" key={a.id}>
-              <span className="appointment-time">{timeLabel(a.data.startsAt)}</span>
+              <span className="appointment-time">
+                {timeLabel(a.data.startsAt, chairZone(a.data.chairId))}
+              </span>
               <span className="time-track" />
               <span className="avatar blue">
                 {name(a.patientId)

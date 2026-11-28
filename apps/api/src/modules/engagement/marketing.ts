@@ -1,3 +1,5 @@
+import { siteInstant, addDays } from '@dental/shared';
+import { currentTenant } from '../../common/tenancy/tenant-context';
 import { createHash } from 'node:crypto';
 import { localDay, quoteTotal, type PracticeData } from '@dental/shared';
 import { z } from 'zod';
@@ -55,7 +57,7 @@ export async function recordTouch(
   clinicId: string,
   key: string,
   tags: AdTags | undefined,
-  extra: { thread?: string; patientId?: string },
+  extra: { thread?: string; patientId?: string; siteId?: string },
 ) {
   const identity = campaign(tags);
   if (!identity || !tags) return null;
@@ -77,16 +79,19 @@ export async function recordTouch(
   const where = { clinicId, kind: 'AD_TOUCH', key };
   return tx.engagementEntry.upsert({
     where: { clinicId_kind_key: where },
-    create: { ...where, data },
+    create: { ...where, siteId: extra.siteId, data },
     update: {},
   });
 }
-export async function attachTouch(tx: Tx, id: string, patientId: string) {
+export async function attachTouch(tx: Tx, id: string, patientId: string, siteId?: string) {
   const r = await tx.engagementEntry.findFirst({ where: { id, kind: 'AD_TOUCH' } });
   if (!r) return;
   const data = r.data as Touch;
   if (!data.patientId || data.patientId === patientId)
-    await tx.engagementEntry.update({ where: { id }, data: { data: { ...data, patientId } } });
+    await tx.engagementEntry.update({
+      where: { id },
+      data: { siteId: r.siteId ?? siteId, data: { ...data, patientId } },
+    });
 }
 export type Metric = Campaign & {
   spend: number;
@@ -125,8 +130,10 @@ export async function saveSpend(
   });
 }
 export async function marketingReport(tx: Tx, from: string, to: string) {
-  const start = new Date(from + 'T00:00:00-05:00'),
-    end = new Date(+new Date(to + 'T00:00:00-05:00') + 86400000);
+  const branches = currentTenant().branches;
+  const zone = branches?.sites.find((s) => s.id === branches.scope)?.timezone;
+  const start = new Date(siteInstant(from, '00:00', zone)),
+    end = new Date(siteInstant(addDays(to, 1), '00:00', zone));
   const [touchRows, costs, appointments, quotes, cash] = await Promise.all([
     tx.engagementEntry.findMany({
       where: { kind: 'AD_TOUCH', createdAt: { gte: new Date(+start - 90 * 86400000), lt: end } },
@@ -230,7 +237,9 @@ export async function marketingReport(tx: Tx, from: string, to: string) {
     if (r.kind === 'INVOICE' && d.status !== 'ISSUED') continue;
     const cashDay = r.day.toISOString().slice(0, 10);
     const at =
-      cashDay === localDay(r.createdAt) ? +r.createdAt : +new Date(cashDay + 'T23:59:59.999-05:00');
+      cashDay === localDay(r.createdAt, zone)
+        ? +r.createdAt
+        : Date.parse(siteInstant(addDays(cashDay, 1), '00:00', zone)) - 1;
     const t = assigned(d.patientId ?? null, at);
     if (t) {
       const g = group(t);

@@ -66,7 +66,32 @@ export default async function setup() {
   await member(a, await user(emails.reception, 'Rosa Recepción'), 'RECEPTION');
   const esp = await user(emails.specialist, 'Dr. Iván Especialista');
   await member(a, esp, 'SPECIALIST');
-  await member(b, esp, 'SPECIALIST');
+  const second = (
+    await db.query(
+      "INSERT INTO sites(clinic_id,name,timezone,updated_at)VALUES($1,'Isabela','Pacific/Galapagos',now()) RETURNING id",
+      [a],
+    )
+  ).rows[0].id;
+  await db.query(
+    "INSERT INTO chairs(clinic_id,site_id,name,updated_at)VALUES($1,$2,'Consultorio Isabela',now())",
+    [a, second],
+  );
+  await db.query(
+    'INSERT INTO member_sites SELECT clinic_id,id,$2 FROM clinic_memberships WHERE clinic_id=$1 AND user_id=$3',
+    [a, second, esp],
+  );
+  const { encryptField } = req('./dist/common/security/tokens.js');
+  const syntheticSettings = {
+    GEMINI_VERTEX_PROJECT: 'demo-local',
+    GEMINI_VERTEX_REGION: 'us',
+    AI_IMAGE_DESTINATION_COUNTRY: 'Estados Unidos',
+    AI_IMAGE_CLINICAL_AGREEMENT_REF: 'Prueba sintética',
+    AI_IMAGE_REGION_NOTE: 'Entorno local de pruebas.',
+  };
+  await db.query(
+    'INSERT INTO integration_settings(clinic_id,encrypted,updated_at)VALUES($1,$2,now())',
+    [a, encryptField(JSON.stringify(syntheticSettings), apiEnv.FIELD_ENCRYPTION_KEY)],
+  );
   await db.end();
   mkdirSync(dirname(FIXTURE), { recursive: true });
   writeFileSync(FIXTURE, JSON.stringify({ tag, password, emails, clinics: { a, b } }, null, 2), {

@@ -281,7 +281,7 @@ export async function answerQuestion(
     for (const r of ranges) {
       const [a] = await tx.$queryRaw<
         { booked: number; missed: number }[]
-      >`SELECT COUNT(*)::int AS booked,(COUNT(*) FILTER(WHERE data->>'status'='NO_SHOW'))::int AS missed FROM practice_records WHERE kind='APPOINTMENT' AND deleted_at IS NULL AND data->>'status'<>'CANCELLED' AND ((data->>'startsAt')::timestamptz AT TIME ZONE 'America/Guayaquil')::date BETWEEN ${r.from}::date AND ${r.to}::date`;
+      >`SELECT COUNT(*)::int AS booked,(COUNT(*) FILTER(WHERE data->>'status'='NO_SHOW'))::int AS missed FROM practice_records WHERE kind='APPOINTMENT' AND deleted_at IS NULL AND data->>'status'<>'CANCELLED' AND ((data->>'startsAt')::timestamptz AT TIME ZONE coalesce((SELECT timezone FROM sites WHERE id=practice_records.site_id),(SELECT timezone FROM clinics WHERE id=practice_records.clinic_id)))::date BETWEEN ${r.from}::date AND ${r.to}::date`;
       const missed = /inasisten/.test(normalize(body.question));
       rows.push({
         label: periodLabel(r),

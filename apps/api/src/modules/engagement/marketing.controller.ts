@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../common/config/clinic-config';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { daysInclusive, localDay } from '@dental/shared';
 import { z } from 'zod';
@@ -24,7 +24,7 @@ export class MarketingController {
   constructor(
     private readonly db: PrismaService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
   ) {}
   @Get('report')
   @RequirePermission('reports:financial')

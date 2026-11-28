@@ -188,14 +188,6 @@ export function payrollTotals(
   const commissionCents = Math.round((productionCents * commissionPct) / 100);
   return { commissionCents, netCents: baseCents + commissionCents + bonusCents - deductionCents };
 }
-export function localDay(date = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Guayaquil',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-}
 export function addDays(day: string, days: number) {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -204,3 +196,4 @@ export function addDays(day: string, days: number) {
 export function daysInclusive(start: string, end: string) {
   return Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
 }
+export { localDay } from './timezone.js';

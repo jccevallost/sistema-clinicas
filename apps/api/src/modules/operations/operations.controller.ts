@@ -1,3 +1,4 @@
+import { visibleDoctors } from '../../common/tenancy/site-access';
 import { createHash } from 'node:crypto';
 import {
   Body,
@@ -13,9 +14,9 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { AssistantService } from '../practice/assistant.service';
 import { AnalyticalQuestion, answerQuestion } from './report-chat';
-import { ConfigService } from '@nestjs/config';
+
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { effectiveGrant, type PermissionOverride } from '@dental/domain';
+import { effectiveGrant } from '@dental/domain';
 import {
   CreatePatientDto,
   ExternalInvoice,
@@ -74,7 +75,7 @@ export class OperationsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+
     private readonly assistant: AssistantService,
   ) {}
 
@@ -129,7 +130,18 @@ export class OperationsController {
   resources() {
     return this.prisma.tenant(async (tx) => ({
       sites: await tx.site.findMany({
-        where: { status: 'ACTIVE' },
+        where: {
+          status: 'ACTIVE',
+          id: {
+            in: currentTenant()
+              .branches?.sites.filter(
+                (s) =>
+                  currentTenant().branches?.scope === 'all' ||
+                  s.id === currentTenant().branches?.scope,
+              )
+              .map((s) => s.id),
+          },
+        },
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
       }),
@@ -138,6 +150,7 @@ export class OperationsController {
           where: {
             clinicId: currentTenant().clinicId,
             role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
+            ...visibleDoctors(currentTenant().branches?.scope),
             active: true,
           },
           select: { id: true, user: { select: { fullName: true } } },
@@ -151,64 +164,20 @@ export class OperationsController {
   @RequirePermission('reports:financial')
   async report(@Query('from') start: string, @Query('to') end: string): Promise<OperationsReport> {
     const { from, to } = dateRange.parse({ from: start, to: end });
-    const { userId } = currentTenant();
-    const memberships = await this.prisma.asUser(userId, (tx) =>
-      tx.clinicMembership.findMany({
-        where: { userId, active: true, clinic: { status: 'ACTIVE' } },
-        select: { clinicId: true },
-        orderBy: { clinicId: 'asc' },
-      }),
-    );
-    const clinics = [];
-    for (const { clinicId } of memberships) {
-      const item = await this.prisma.tenant(
-        async (tx) => {
-          const member = await tx.clinicMembership.findFirst({
-            where: { clinicId, userId, active: true, clinic: { status: 'ACTIVE' } },
-            select: {
-              id: true,
-              role: true,
-              permissionsOverride: true,
-              user: { select: { totpEnabled: true } },
-              clinic: { select: { id: true, name: true } },
-            },
-          });
-          if (
-            !member ||
-            effectiveGrant(
-              member.role,
-              'reports:financial',
-              member.permissionsOverride as PermissionOverride | null,
-            )?.scope !== 'ALL'
-          )
-            return null;
-          if (
-            clinicId !== currentTenant().clinicId &&
-            member.role === 'OWNER' &&
-            this.config.get('OWNER_2FA_REQUIRED') &&
-            !member.user.totpEnabled
-          )
-            return null;
-          if (
-            !(await tx.clinicModule.findFirst({
-              where: { clinicId, moduleCode: 'FINANCE', enabled: true },
-            }))
-          )
-            return null;
-          const result = await clinicPerformance(tx, member.clinic, from, to);
-          await this.audit.record(tx, {
-            action: 'READ',
-            entity: 'operations.report',
-            diff: { from, to },
-            override: { clinicId, userId, membershipId: member.id, role: member.role },
-          });
-          return result;
-        },
-        { clinicId, userId },
-      );
-      if (item) clinics.push(item);
-    }
-    return { from, to, clinics };
+    const { clinicId } = currentTenant();
+    return this.prisma.tenant(async (tx) => {
+      const clinic = await tx.clinic.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { id: true, name: true },
+      });
+      const item = await clinicPerformance(tx, clinic, from, to);
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: 'operations.report',
+        diff: { from, to },
+      });
+      return { from, to, clinics: [item] };
+    });
   }
 
   @Get('cash')
@@ -367,6 +336,7 @@ export class OperationsController {
               clinicId: ctx.clinicId,
               active: true,
               role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
+              ...visibleDoctors(currentTenant().branches?.scope),
             },
           }))
         )
@@ -562,7 +532,17 @@ export class OperationsController {
       });
       return {
         kind: 'CHAT',
-        day: new Date(localDay()),
+        siteId: currentTenant().branches?.sites.find(
+          (site) => site.id === currentTenant().branches?.scope,
+        )?.id,
+        day: new Date(
+          localDay(
+            new Date(),
+            currentTenant().branches?.sites.find(
+              (site) => site.id === currentTenant().branches?.scope,
+            )?.timezone,
+          ),
+        ),
         label: body.text,
         reference: 'TEAM',
         data: { author: user.fullName },
@@ -595,7 +575,8 @@ export class OperationsController {
       }
       if (
         body.siteId &&
-        !(await tx.site.findFirst({ where: { id: body.siteId, status: 'ACTIVE' } }))
+        (!(await tx.site.findFirst({ where: { id: body.siteId, status: 'ACTIVE' } })) ||
+          (ctx.branches?.scope !== 'all' && body.siteId !== ctx.branches?.scope))
       )
         throw new AppError(400, 'SITE_INVALID', 'Seleccione una sede activa de su clínica.');
       const row = await prepare(tx);

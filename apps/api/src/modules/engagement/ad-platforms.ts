@@ -1,4 +1,5 @@
-import { ConfigService } from '@nestjs/config';
+import type { ClinicConfig } from '../../common/config/clinic-config';
+type ConfigReader = Pick<ClinicConfig, 'get' | 'getOrThrow'>;
 import { z } from 'zod';
 import { AppError } from '../../common/http/app-error';
 import { Spend, type Platform } from './marketing';
@@ -15,7 +16,7 @@ const configKeys: Record<Platform, string[]> = {
   ],
   TikTok: ['TIKTOK_ADVERTISER_ID', 'TIKTOK_ADS_READ_TOKEN'],
 };
-export function connectedAds(c: ConfigService, clinicId: string) {
+export function connectedAds(c: ConfigReader, clinicId: string) {
   return (Object.keys(configKeys) as Platform[]).filter(
     (p) => c.get('CHANNEL_CLINIC_ID') === clinicId && configKeys[p].every((k) => !!c.get(k)),
   );
@@ -34,7 +35,7 @@ function currency(value: string) {
     throw new AppError(400, 'ADS_CURRENCY', 'La cuenta publicitaria debe reportar en USD.');
 }
 export async function readPlatformCosts(
-  c: ConfigService,
+  c: ConfigReader,
   platform: Platform,
   from: string,
   to: string,

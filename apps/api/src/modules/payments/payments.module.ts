@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { Env } from '../../common/config/env';
+import { ClinicConfig } from '../../common/config/clinic-config';
+
 import { QR_PAYMENT_PROVIDER } from './domain/qr-payment.port';
 import { DeunaAdapter } from './infrastructure/deuna.adapter';
 import { SimulatedQrAdapter } from './infrastructure/simulated-qr.adapter';
@@ -18,19 +18,22 @@ import { QrPaymentsController } from './presentation/qr-payments.controller';
   providers: [
     {
       provide: QR_PAYMENT_PROVIDER,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) =>
-        config.get('QR_PAYMENT_PROVIDER', { infer: true }) === 'deuna'
-          ? new DeunaAdapter({
-              environment: config.get('DEUNA_ENV', { infer: true }),
-              privateKey: config.get('DEUNA_PRIVATE_KEY', { infer: true }) ?? '',
-              publicKey: config.get('DEUNA_PUBLIC_KEY', { infer: true }) ?? '',
-              storeCode: config.get('DEUNA_STORE_CODE', { infer: true }) ?? '',
-              notifyUrl: config.get('DEUNA_NOTIFY_URL', { infer: true }),
-              paymentMethod: config.get('DEUNA_PAYMENT_METHOD', { infer: true }),
-              processor: config.get('DEUNA_PROCESSOR', { infer: true }),
-            })
-          : new SimulatedQrAdapter(),
+      inject: [ClinicConfig],
+      useFactory: (config: ClinicConfig) => {
+        const simulator = new SimulatedQrAdapter();
+        return () =>
+          config.get('QR_PAYMENT_PROVIDER') === 'deuna'
+            ? new DeunaAdapter({
+                environment: config.getOrThrow('DEUNA_ENV'),
+                privateKey: config.get('DEUNA_PRIVATE_KEY') ?? '',
+                publicKey: config.get('DEUNA_PUBLIC_KEY') ?? '',
+                storeCode: config.get('DEUNA_STORE_CODE') ?? '',
+                notifyUrl: config.get('DEUNA_NOTIFY_URL'),
+                paymentMethod: config.getOrThrow('DEUNA_PAYMENT_METHOD'),
+                processor: config.getOrThrow('DEUNA_PROCESSOR'),
+              })
+            : simulator;
+      },
     },
   ],
   exports: [QR_PAYMENT_PROVIDER],

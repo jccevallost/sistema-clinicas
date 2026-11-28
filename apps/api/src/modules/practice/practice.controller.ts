@@ -1,3 +1,4 @@
+import { visibleDoctors } from '../../common/tenancy/site-access';
 import { SmilePolicy } from './application/smile-policy';
 import { SmileCloud, SmileService } from './application/smile-service';
 import { SmileIntegrationsController } from './smile-integrations.controller';
@@ -151,7 +152,9 @@ export class PracticeController {
         where: {
           kind: { in: ['APPOINTMENT', 'RECALL'] },
           deletedAt: null,
-          ...(grant?.scope !== 'ALL' ? { memberId: ctx.membershipId } : {}),
+          ...(['OWN', 'ASSIGNED'].includes(grant?.scope ?? '')
+            ? { memberId: ctx.membershipId }
+            : {}),
         },
       });
       const day = localDay();
@@ -233,12 +236,17 @@ export class PracticeController {
           clinicId: currentTenant().clinicId,
           active: true,
           role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
+          ...visibleDoctors(currentTenant().branches?.scope),
         },
         select: { id: true, specialty: true, color: true, user: { select: { fullName: true } } },
       }),
       chairs: await tx.chair.findMany({
         where: { active: true, site: { status: 'ACTIVE' } },
-        select: { id: true, name: true, site: { select: { name: true } } },
+        select: {
+          id: true,
+          name: true,
+          site: { select: { id: true, name: true, timezone: true } },
+        },
       }),
     }));
   }
@@ -318,6 +326,17 @@ export class PracticeController {
     return this.prisma.tenant(async (tx) => {
       // Serialize checks and writes within a clinic, including overlapping appointments/leave.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${ctx.clinicId}`},0))`;
+      if (
+        !id &&
+        ['DENTAL', 'TRACE', 'QUOTE', 'RECALL'].includes(kind) &&
+        ctx.branches?.scope === 'all' &&
+        ctx.branches.sites.length > 1
+      )
+        throw new AppError(
+          400,
+          'SITE_REQUIRED',
+          'Seleccione la sucursal para registrar la atención.',
+        );
       const previous = id
         ? await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } })
         : null;
@@ -565,12 +584,19 @@ export class PracticeController {
             data: {
               clinicId: ctx.clinicId,
               kind: 'RECALL',
+              siteId: row.siteId,
               patientId: body.patientId,
               memberId: body.memberId,
               createdBy: ctx.userId,
               data: {
                 reason: `Control de ${d.reason}`,
-                dueDate: addDays(localDay(new Date(d.startsAt)), d.recallDays),
+                dueDate: addDays(
+                  localDay(
+                    new Date(d.startsAt),
+                    ctx.branches?.sites.find((s) => s.id === row.siteId)?.timezone,
+                  ),
+                  d.recallDays,
+                ),
                 status: 'PENDING',
                 sourceId: row.id,
               },

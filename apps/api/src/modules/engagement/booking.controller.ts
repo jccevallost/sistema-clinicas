@@ -1,3 +1,4 @@
+import { visibleDoctors } from '../../common/tenancy/site-access';
 import { StoragePort } from '../files/local-storage';
 import { PortalPhone, mobile } from './application/portal-phone';
 import { identifyForBooking } from './application/portal-patient';
@@ -17,7 +18,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { mediaTypeOf } from '../practice/smile-image';
-import { ConfigService } from '@nestjs/config';
+import { ClinicConfig } from '../../common/config/clinic-config';
 import { Throttle } from '@nestjs/throttler';
 import { effectiveGrant } from '@dental/domain';
 import {
@@ -46,9 +47,10 @@ import {
 } from './booking';
 
 const SlotChoice = z.object({ memberId: z.uuid(), startsAt: z.iso.datetime({ offset: true }) });
-const RequestCode = z.object({ phone: mobile });
+const RequestCode = z.object({ phone: mobile, siteId: z.uuid().optional() });
 const VerifyCode = z.object({ challengeId: z.uuid(), code: z.string().regex(/^\d{6}$/) });
 const Booking = SlotChoice.extend({
+  siteId: z.uuid().optional(),
   requestId: z.uuid(),
   verification: z.string().min(1).max(900),
   phone: mobile,
@@ -71,7 +73,7 @@ const Manage = z.object({
 function checkDoctorScope(memberId: string, permission: 'schedule:write' | 'schedule:read') {
   const ctx = currentTenant();
   const g = effectiveGrant(ctx.role, permission, ctx.permissionsOverride);
-  if (!g || (g.scope !== 'ALL' && ctx.membershipId !== memberId))
+  if (!g || (['OWN', 'ASSIGNED'].includes(g.scope) && ctx.membershipId !== memberId))
     throw new AppError(403, 'FORBIDDEN', 'Solo puede gestionar su propia disponibilidad.');
 }
 export async function publicAppointment(tx: Tx, id: string) {
@@ -93,7 +95,7 @@ export class BookingController {
   constructor(
     private readonly db: PrismaService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+    private readonly config: ClinicConfig,
     private readonly portalPhone: PortalPhone,
     private readonly storage: StoragePort,
   ) {}
@@ -107,10 +109,17 @@ export class BookingController {
     const ctx = currentTenant();
     const scope = effectiveGrant(ctx.role, 'schedule:read', ctx.permissionsOverride)?.scope;
     return this.db.tenant((tx) =>
-      tx.engagementEntry.findMany({
-        where: { kind: 'HOURS', ...(scope === 'ALL' ? {} : { key: ctx.membershipId }) },
-        select: { key: true, data: true },
-      }),
+      tx.engagementEntry
+        .findMany({
+          where: {
+            kind: 'HOURS',
+            ...(['OWN', 'ASSIGNED'].includes(scope ?? '')
+              ? { OR: [{ key: ctx.membershipId }, { key: { startsWith: ctx.membershipId + ':' } }] }
+              : {}),
+          },
+          select: { key: true, siteId: true, data: true },
+        })
+        .then((rows) => rows.map((row) => ({ ...row, key: row.key.split(':')[0] }))),
     );
   }
 
@@ -136,7 +145,14 @@ export class BookingController {
         }))
       )
         throw new AppError(400, 'RESOURCE_INVALID', 'Seleccione un profesional y sillón activos.');
-      const key = { clinicId: ctx.clinicId, kind: 'HOURS', key: memberId };
+      const chair = await tx.chair.findFirstOrThrow({ where: { id: data.chairId } });
+      if (
+        !(await tx.clinicMembership.findFirst({
+          where: { id: memberId, ...visibleDoctors(chair.siteId) },
+        }))
+      )
+        throw new AppError(400, 'DOCTOR_SITE', 'El profesional no trabaja en esa sucursal.');
+      const key = { clinicId: ctx.clinicId, kind: 'HOURS', key: memberId + ':' + chair.siteId };
       await tx.engagementEntry.upsert({
         where: { clinicId_kind_key: key },
         create: { ...key, data },
@@ -211,7 +227,8 @@ export class BookingController {
         name: clinic.name,
         chatAvailable:
           this.config.get('CHANNEL_CLINIC_ID') === clinicId &&
-          !!this.config.get('CLINIC_WHATSAPP_TO') &&
+          (!!this.config.get('CLINIC_WHATSAPP_TO') ||
+            !!(await tx.site.count({ where: { status: 'ACTIVE', phoneE164: { not: null } } }))) &&
           !!this.config.get('MANYCHAT_BRIDGE_SECRET'),
         slots: await available(tx, clinicId, date),
       };
@@ -222,16 +239,28 @@ export class BookingController {
   @Post('public/:clinicId/chat')
   @Throttle({ default: { limit: 12, ttl: 60000 } })
   handoff(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
-    const dto = z.object({ tags: AdTags, measure: z.boolean() }).parse(body);
-    const phone = this.config.get<string>('CLINIC_WHATSAPP_TO');
+    const dto = z
+      .object({ tags: AdTags, measure: z.boolean(), siteId: z.uuid().optional() })
+      .parse(body);
     if (
-      !phone ||
       clinicId !== this.config.get('CHANNEL_CLINIC_ID') ||
       !this.config.get('MANYCHAT_BRIDGE_SECRET')
     )
       throw new AppError(404, 'CHANNEL_UNAVAILABLE', 'Canal no disponible.');
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
+      const site = await tx.site.findFirst({
+        where: {
+          id: dto.siteId,
+          status: 'ACTIVE',
+          ...(dto.siteId ? {} : { phoneE164: { not: null } }),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      const phone =
+        site?.phoneE164?.replace(/^\+/, '') ?? this.config.get<string>('CLINIC_WHATSAPP_TO');
+      if (!phone || (dto.siteId && !site))
+        throw new AppError(404, 'CHANNEL_UNAVAILABLE', 'Canal no disponible.');
       let message = 'Hola, quisiera información sobre una cita.';
       if (dto.measure && campaign(dto.tags)) {
         const key = randomUUID();
@@ -242,6 +271,7 @@ export class BookingController {
           data: {
             clinicId,
             kind: 'AD_HANDOFF',
+            siteId: site?.id,
             key,
             data: {
               tags: { ...labels, utm_source: source.platform.toLowerCase() },
@@ -266,7 +296,8 @@ export class BookingController {
   @Throttle({ default: { limit: 8, ttl: 60000 } })
   @Header('Cache-Control', 'no-store')
   issueCode(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
-    return this.portalPhone.issue(clinicId, RequestCode.parse(body).phone);
+    const dto = RequestCode.parse(body);
+    return this.portalPhone.issue(clinicId, dto.phone, dto.siteId);
   }
 
   @Public()
@@ -301,6 +332,8 @@ export class BookingController {
       }
       const slots = await available(tx, clinicId, localDay(new Date(dto.startsAt)), {
         memberId: dto.memberId,
+        siteId: dto.siteId,
+        at: dto.startsAt,
       });
       const slot = slots.find((s) => Date.parse(s.startsAt) === Date.parse(dto.startsAt));
       if (!slot) throw taken();
@@ -335,14 +368,26 @@ export class BookingController {
         throw taken();
       if (dto.measure) {
         if (dto.touch)
-          await attachTouch(tx, readBooking(this.secret, dto.touch, clinicId, 'touch'), patientId);
-        await recordTouch(tx, clinicId, 'booking:' + dto.requestId, dto.adTags, { patientId });
+          await attachTouch(
+            tx,
+            readBooking(this.secret, dto.touch, clinicId, 'touch'),
+            patientId,
+            slot.siteId,
+          );
+        await recordTouch(tx, clinicId, 'booking:' + dto.requestId, dto.adTags, {
+          patientId,
+          siteId: slot.siteId,
+        });
       }
       const row = await tx.practiceRecord.create({
         data: { clinicId, kind: 'APPOINTMENT', memberId: slot.memberId, patientId, data },
       });
       await tx.engagementEntry.create({
-        data: { ...key, data: { fingerprint, id: row.id, startsAt: data.startsAt } },
+        data: {
+          ...key,
+          siteId: slot.siteId,
+          data: { fingerprint, id: row.id, startsAt: data.startsAt },
+        },
       });
       await this.audit.record(tx, {
         action: 'CREATE',
@@ -460,8 +505,15 @@ export class BookingController {
         d = row.data;
       const open =
         ['PENDING', 'CONFIRMED'].includes(d.status) && Date.parse(d.startsAt) > Date.now();
+      const zone = (
+        await tx.chair.findFirst({
+          where: { id: d.chairId },
+          select: { site: { select: { timezone: true } } },
+        })
+      )?.site.timezone;
       if (dto.action === 'view')
         return {
+          timezone: zone,
           startsAt: d.startsAt,
           minutes: d.minutes,
           status: d.status,
@@ -472,6 +524,7 @@ export class BookingController {
       if (dto.action === 'slots')
         return {
           slots: await available(tx, clinicId, z.iso.date().parse(dto.date), {
+            siteId: row.siteId ?? undefined,
             memberId: row.memberId,
             minutes: d.minutes,
             excludeId: id,
@@ -486,6 +539,8 @@ export class BookingController {
       if (dto.action === 'move') {
         const start = z.iso.datetime({ offset: true }).parse(dto.startsAt);
         const choices = await available(tx, clinicId, localDay(new Date(start)), {
+          at: start,
+          siteId: row.siteId ?? undefined,
           memberId: row.memberId,
           minutes: d.minutes,
           excludeId: id,
@@ -528,6 +583,7 @@ export class BookingController {
         diff: { source: 'patient', action: dto.action, startsAt: d.startsAt },
       });
       return {
+        timezone: zone,
         startsAt: d.startsAt,
         minutes: d.minutes,
         status: d.status,

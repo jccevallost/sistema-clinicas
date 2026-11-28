@@ -82,7 +82,7 @@ export function signals(records: Evidence[], lastVisit: Date | null, today = loc
     });
   return reasons;
 }
-export async function candidates(tx: Tx) {
+export async function candidates(tx: Tx, requireSiteEvidence = false) {
   const [people, records, history] = await Promise.all([
     tx.patient.findMany({
       where: { status: 'ACTIVE', deletedAt: null },
@@ -121,6 +121,7 @@ export async function candidates(tx: Tx) {
       .map((r) => r.key.split(':')[0]),
   );
   return people.flatMap((p) => {
+    if (requireSiteEvidence && !byPatient.has(p.id)) return [];
     const evidence = signals(byPatient.get(p.id) ?? [], p.lastVisitAt);
     if (!evidence.length) return [];
     const campaignKey =
