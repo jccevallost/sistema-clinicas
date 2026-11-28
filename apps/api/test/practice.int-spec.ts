@@ -1,0 +1,264 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
+import request from 'supertest';
+import { addDays, localDay } from '@dental/shared';
+import { hashPassword } from '../src/modules/identity/auth.service';
+process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
+process.env.OWNER_2FA_REQUIRED='false';
+const tag=randomUUID().slice(0,8);const clinic=randomUUID();const other=randomUUID();const password='Prueba-clinica-2026';
+let owner:Client;let app:INestApplication;let http:ReturnType<typeof request>;let patientId:string;let otherPatient:string;let chairId:string;let doctor:string;let specialist:string;
+const tokens:Record<string,string>={};
+const auth=(role='OWNER')=>({Authorization:`Bearer ${tokens[role]}`});
+const tomorrow=addDays(localDay(),1);
+const appointment=(day=tomorrow,time='09:00')=>({patientId,memberId:doctor,data:{startsAt:`${day}T${time}:00-05:00`,minutes:30,chairId,reason:'Control preventivo',status:'PENDING',recallDays:30,notes:''}});
+const create=(kind:string,body:object,role='OWNER')=>http.post(`/api/v1/practice/records/${kind}`).set(auth(role)).send(body);
+const update=(kind:string,row:{id:string},body:object)=>http.patch(`/api/v1/practice/records/${kind}/${row.id}`).set(auth()).send(body);
+beforeAll(async()=>{
+ owner=new Client({connectionString:process.env.TEST_DATABASE_OWNER_URL});await owner.connect();
+ for(const [id,slug]of [[clinic,`practice-${tag}`],[other,`other-${tag}`]]){await owner.query('INSERT INTO clinics(id,slug,name,updated_at) VALUES($1,$2,$2,now())',[id,slug]);for(const module of ['BASE','TRACE','FINANCE'])await owner.query('INSERT INTO clinic_modules(clinic_id,module_code,updated_at) VALUES($1,$2,now())',[id,module]);}
+ for(const role of ['OWNER','RECEPTION','SPECIALIST']){const user=(await owner.query('INSERT INTO users(email,full_name,password_hash,updated_at) VALUES($1,$2,$3,now()) RETURNING id',[`${role.toLowerCase()}-${tag}@practice.test`,role,await hashPassword(password)])).rows[0].id;const member=(await owner.query('INSERT INTO clinic_memberships(clinic_id,user_id,role,updated_at) VALUES($1,$2,$3,now()) RETURNING id',[clinic,user,role])).rows[0].id;if(role==='OWNER')doctor=member;if(role==='SPECIALIST')specialist=member;}
+ const site=(await owner.query("INSERT INTO sites(clinic_id,name,updated_at) VALUES($1,'Sede',now()) RETURNING id",[clinic])).rows[0].id;
+ chairId=(await owner.query("INSERT INTO chairs(clinic_id,site_id,name,updated_at) VALUES($1,$2,'Sillón',now()) RETURNING id",[clinic,site])).rows[0].id;
+ for(const c of [clinic,other]){const p=(await owner.query("INSERT INTO patients(clinic_id,id_type,id_number,first_name,last_name,tags,updated_at) VALUES($1,'PASAPORTE',$2,'Paciente','Prueba','{}',now()) RETURNING id",[c,randomUUID().slice(0,12)])).rows[0].id;if(c===clinic)patientId=p;else otherPatient=p;}
+ const {createApp}=await import('../src/bootstrap');app=await createApp({logger:false});await app.init();http=request(app.getHttpServer());
+ for(const role of ['OWNER','RECEPTION','SPECIALIST']){const res=await http.post('/api/v1/auth/login').set('X-Forwarded-For',`10.9.0.${Math.floor(Math.random()*200)+1}`).send({email:`${role.toLowerCase()}-${tag}@practice.test`,password});expect(res.status).toBe(200);tokens[role]=res.body.accessToken;}
+});
+afterAll(async()=>{await app?.close();if(owner){for(const table of ['engagement_entries','clinical_artifacts','practice_records','clinical_alerts','data_consents','patients','chairs','sites','refresh_tokens','clinic_memberships','clinic_modules'])await owner.query(`DELETE FROM ${table} WHERE clinic_id = ANY($1::uuid[])`,[[clinic,other]]);await owner.query('DELETE FROM users WHERE email LIKE $1',[`%-${tag}@practice.test`]);await owner.query('DELETE FROM clinics WHERE id=ANY($1::uuid[])',[[clinic,other]]);await owner.end();}});
+it('aísla los registros, rechaza datos clínicos para recepción y asigna pacientes al especialista',async()=>{
+ await create('DENTAL',{patientId,data:{tooth:16,surface:'O',condition:'CARIES',state:'PLANNED'}},'RECEPTION').expect(403);
+ await create('DENTAL',{patientId:otherPatient,data:{tooth:16,surface:'O',condition:'CARIES',state:'PLANNED'}}).expect(404);
+ await create('DENTAL',{patientId,data:{tooth:99,surface:'O',condition:'CARIES',state:'PLANNED'}}).expect(400);
+ expect((await http.get('/api/v1/patients').set(auth('SPECIALIST'))).body).toHaveLength(0);
+ const referral=await create('REFERRAL',{patientId,memberId:specialist,data:{specialty:'Endodoncia',reason:'Valoración pieza 16',priority:'NORMAL',dueDate:tomorrow,status:'REQUESTED',response:''}}).expect(201);
+ expect((await http.get('/api/v1/patients').set(auth('SPECIALIST'))).body.map((r:{id:string})=>r.id)).toContain(patientId);
+ const mark=await create('DENTAL',{patientId,data:{tooth:16,surface:'O',condition:'CARIES',state:'PLANNED'}},'SPECIALIST').expect(201);
+ expect((await http.get('/api/v1/practice/records/DENTAL').set(auth('SPECIALIST'))).body.map((r:{id:string})=>r.id)).toContain(mark.body.id);
+ await update('REFERRAL',referral.body,{...referral.body,data:{...referral.body.data,status:'COMPLETED',response:'x'}}).expect(409);
+ const accepted=await update('REFERRAL',referral.body,{...referral.body,data:{...referral.body.data,status:'ACCEPTED'}}).expect(200);
+ await update('REFERRAL',accepted.body,{...accepted.body,data:{...accepted.body.data,status:'COMPLETED',response:''}}).expect(400);
+ await update('REFERRAL',accepted.body,{...accepted.body,data:{...accepted.body.data,status:'COMPLETED',response:'Valoración completada'}}).expect(200);
+});
+it('impide cruces concurrentes y detecta versiones obsoletas',async()=>{
+ const results=await Promise.all([create('APPOINTMENT',appointment()),create('APPOINTMENT',appointment())]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+ const row=results.find(r=>r.status===201)!.body;
+ await update('APPOINTMENT',row,{...row,data:{...row.data,status:'CONFIRMED'}}).expect(200);
+ await update('APPOINTMENT',row,{...row,data:{...row.data,status:'ARRIVED'}}).expect(409);
+ await create('APPOINTMENT',{...appointment(tomorrow,'09:15')}).expect(409);
+ await create('APPOINTMENT',{...appointment(tomorrow,'09:30')}).expect(201);
+});
+it('crea el control una sola vez al completar y lo reabre si se cancela la nueva cita',async()=>{
+ const yesterday=addDays(localDay(),-1);let row=(await create('APPOINTMENT',appointment(yesterday,'11:00')).expect(201)).body;
+ row=(await update('APPOINTMENT',row,{...row,data:{...row.data,status:'ARRIVED'}}).expect(200)).body;
+ row=(await update('APPOINTMENT',row,{...row,data:{...row.data,status:'COMPLETED'}}).expect(200)).body;
+ await update('APPOINTMENT',row,{...row}).expect(409);
+ let recalls=(await http.get('/api/v1/practice/records/RECALL').set(auth())).body;expect(recalls.filter((r:{data:{sourceId:string}})=>r.data.sourceId===row.id)).toHaveLength(1);
+ const recall=recalls.find((r:{data:{sourceId:string}})=>r.data.sourceId===row.id);expect(recall.data.dueDate).toBe(addDays(yesterday,30));
+ const a=(await create('APPOINTMENT',appointment(addDays(tomorrow,1),'11:00')).expect(201)).body;
+ await update('RECALL',recall,{...recall,data:{...recall.data,status:'SCHEDULED',appointmentId:a.id}}).expect(200);
+ await update('APPOINTMENT',a,{...a,data:{...a.data,status:'CANCELLED'}}).expect(200);
+ recalls=(await http.get('/api/v1/practice/records/RECALL').set(auth())).body;expect(recalls.find((r:{id:string})=>r.id===recall.id).data.status).toBe('PENDING');
+});
+it('valida contratos, saldo de vacaciones y bloqueo de agenda',async()=>{
+ await create('STAFF',{memberId:doctor,data:{registry:'DEMO',contract:'EMPLOYEE',baseCents:100000,commissionPct:10,deductionPct:0,vacationDays:5,startedOn:localDay()}}).expect(201);
+ const start=addDays(tomorrow,5);const leave=(await create('LEAVE',{memberId:doctor,data:{startsOn:start,endsOn:addDays(start,2),status:'REQUESTED',notes:''}}).expect(201)).body;
+ await update('LEAVE',leave,{...leave,data:{...leave.data,status:'APPROVED'}}).expect(200);
+ await create('APPOINTMENT',appointment(start,'10:00')).expect(409);
+ const long=(await create('LEAVE',{memberId:doctor,data:{startsOn:addDays(start,5),endsOn:addDays(start,10),status:'REQUESTED',notes:''}}).expect(201)).body;
+ await update('LEAVE',long,{...long,data:{...long.data,status:'APPROVED'}}).expect(409);
+});
+it('calcula nómina, impide duplicados por período y conserva roles aprobados',async()=>{
+ const data={period:localDay().slice(0,7),baseCents:100000,productionCents:50000,commissionPct:10,commissionCents:5000,bonusCents:2000,deductionCents:1000,netCents:106000,status:'DRAFT',notes:'Revisado'};
+ await create('PAYROLL',{memberId:doctor,data:{...data,netCents:1}}).expect(400);
+ const row=(await create('PAYROLL',{memberId:doctor,data}).expect(201)).body;
+ await create('PAYROLL',{memberId:doctor,data}).expect(409);
+ const approved=(await update('PAYROLL',row,{...row,data:{...row.data,status:'APPROVED'}}).expect(200)).body;
+ await update('PAYROLL',approved,{...approved}).expect(409);
+ await http.post(`/api/v1/practice/export/PAYROLL/${row.id}`).set(auth()).expect(201);
+ await http.get('/api/v1/practice/records/PAYROLL').set(auth('RECEPTION')).expect(403);
+});
+it('protege presupuestos presentados y exporta con auditoría',async()=>{
+ const row=(await create('QUOTE',{patientId,data:{title:'Plan',validUntil:tomorrow,status:'DRAFT',lines:[{description:'Resina',quantity:2,unitCents:6500}],notes:''}}).expect(201)).body;
+ const presented=(await update('QUOTE',row,{...row,data:{...row.data,status:'PRESENTED'}}).expect(200)).body;
+ await update('QUOTE',presented,{...presented,data:{...presented.data,lines:[{description:'Alterado',quantity:1,unitCents:1}],status:'ACCEPTED'}}).expect(409);
+ await update('QUOTE',presented,{...presented,data:{...presented.data,status:'ACCEPTED'}}).expect(200);
+ const doc=await http.post(`/api/v1/practice/export/QUOTE/${row.id}`).set(auth()).expect(201);expect(doc.body.recipient).toBe('Paciente Prueba');
+ const verify=await http.get('/api/v1/audit/verify').set(auth()).expect(200);expect(verify.body.intact).toBe(true);
+ const raw=new Client({connectionString:process.env.TEST_DATABASE_URL});await raw.connect();try{expect((await raw.query('SELECT id FROM practice_records')).rows).toHaveLength(0);}finally{await raw.end();}
+});
+
+it('mantiene IA explícitamente desactivada y agenda controles de forma atómica',async()=>{
+ const status=await http.get('/api/v1/practice/assistant/status').set(auth()).expect(200);expect(status.body.ready).toBe(false);
+ await http.post('/api/v1/practice/assistant/summary').set(auth()).expect(503);
+ const recall=(await create('RECALL',{patientId,data:{reason:'Control atómico',dueDate:addDays(tomorrow,20),status:'PENDING'}}).expect(201)).body;
+ const request={...appointment(addDays(tomorrow,20),'12:00'),recallId:recall.id};
+ const a=(await create('APPOINTMENT',request).expect(201)).body;
+ await create('APPOINTMENT',{...request,data:{...request.data,startsAt:`${addDays(tomorrow,20)}T14:00:00-05:00`}}).expect(409);
+ const rows=(await http.get('/api/v1/practice/records/RECALL').set(auth())).body;
+ expect(rows.find((r:{id:string})=>r.id===recall.id).data.appointmentId).toBe(a.id);
+});
+
+it('conserva originales, aísla archivos clínicos y adjunta hallazgos al presupuesto autorizado', async () => {
+ const base = `/api/v1/patients/${patientId}/artifacts`;
+ const facial = { title: 'Estética inicial', findings: [{zone:'SMILE',note:'Hallazgo del profesional'}], plan:'Conversar sobre alternativas' };
+ await http.post(base+'/assessments').set(auth('RECEPTION')).send(facial).expect(403);
+ await http.post(`/api/v1/patients/${otherPatient}/artifacts/assessments`).set(auth()).send(facial).expect(404);
+ const assessment = (await http.post(base+'/assessments').set(auth()).send(facial).expect(201)).body;
+ const original = Buffer.from('%PDF-1.4\ncontenido de prueba\n%%EOF');
+ const file = (await http.post(base+'/files').set(auth()).field('kind','SIGNED_PDF').field('title','Autorización').field('signer','Paciente Prueba').field('signedOn',localDay()).attach('file',original,{ filename:'autorizacion.pdf', contentType:'application/pdf' }).expect(201)).body;
+ expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
+ const pdf = await http.get(base+'/'+file.id+'/content').set(auth()).expect(200);
+ expect(pdf.body).toEqual(original);
+ await http.get(base+'/'+file.id+'/content').set(auth('RECEPTION')).expect(403);
+ await http.get(`/api/v1/patients/${otherPatient}/artifacts/${file.id}/content`).set(auth()).expect(404);
+ await http.post(base+'/files').set(auth()).field('kind','PHOTO').field('title','Radiografía').field('stage','XRAY').attach('file',original,{filename:'imagen.jpg',contentType:'image/jpeg'}).expect(400);
+ const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAIAAABhdOiYAAAAZElEQVR4nO3QsQkAIADAMP8/R3DwOz/Q0Q6BHlAy9pq6NL4fxAMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAPTpwzUI7+8337gAAAABJRU5ErkJggg==','base64');
+ const image=(await http.post(base+'/files').set(auth()).field('kind','PHOTO').field('title','Antes').field('stage','BEFORE').attach('file',photo,{filename:'foto.png',contentType:'image/png'}).expect(201)).body;
+ const review = {note:'Imagen revisada',version:1};
+ await http.patch(base+'/'+image.id+'/review').set(auth()).send(review).expect(200);
+ await http.patch(base+'/'+image.id+'/review').set(auth()).send(review).expect(409);
+ const archive = await http.get(base).set(auth()).expect(200);
+ expect(archive.body.items).toHaveLength(3);
+ expect(archive.body.items[0]).not.toHaveProperty('content');
+ const quote={patientId,data:{title:'Tratamiento',validUntil:tomorrow,status:'DRAFT',lines:[{description:'Evaluación',quantity:1,unitCents:2200}],notes:'',facialAssessmentId:assessment.id}};
+ await create('QUOTE',{...quote,data:{...quote.data,facialAssessmentId:image.id}}).expect(400);
+ await create('QUOTE',quote,'RECEPTION').expect(403);
+ const saved=(await create('QUOTE',quote).expect(201)).body;
+ expect((await http.post('/api/v1/practice/export/QUOTE/'+saved.id).set(auth()).expect(201)).body.assessment.details).toEqual(facial);
+ expect((await http.post('/api/v1/practice/export/QUOTE/'+saved.id).set(auth('RECEPTION')).expect(201)).body.assessment).toBeNull();
+});
+
+it('publica disponibilidad, reserva sin sesión y confirma o mueve solo la cita del enlace',async()=>{
+ const date=addDays(tomorrow,50);
+ const template={enabled:true,days:[0,1,2,3,4,5,6],start:'09:00',end:'13:00',minutes:'30',chairId};
+ await http.put('/api/v1/booking/hours/'+doctor).set(auth('SPECIALIST')).send(template).expect(403);
+ await http.put('/api/v1/booking/hours/'+doctor).set(auth()).send(template).expect(200);
+ const base='/api/v1/booking/public/'+clinic;
+ const options=await http.get(base+'?day='+date).expect(200);
+ expect(options.body.slots.length).toBeGreaterThan(3);expect(JSON.stringify(options.body)).not.toContain('patientId');
+ const choice=options.body.slots[0];
+ const body={requestId:randomUUID(),memberId:doctor,startsAt:choice.startsAt,reason:'Control',consent:true,patient:{firstName:'Prueba',lastName:'Reserva',idType:'PASAPORTE',idNumber:'TEST-'+tag,phone:'0991234567'}};
+ const first=await http.post(base+'/reserve').send(body).expect(201);
+ expect((await http.post(base+'/reserve').send(body).expect(201)).body.token).toBe(first.body.token);
+ await http.post(base+'/reserve').send({...body,requestId:randomUUID()}).expect(409);
+ const token=first.body.token;
+ const document=()=>http.post(base+'/document').field('token',token).field('title','Documento firmado').field('signedOn',localDay()).field('signer','Paciente de prueba').attach('file',Buffer.from('%PDF-1.4\nPDF de prueba\n%%EOF'),{filename:'firma.pdf',contentType:'application/pdf'});
+ await document().expect(201);await document().expect(201);
+ expect((await owner.query("SELECT COUNT(*)::int AS n FROM clinical_artifacts WHERE clinic_id=$1 AND details->>'source'='patient-portal'",[clinic])).rows[0].n).toBe(1);
+ await http.post('/api/v1/booking/public/'+other+'/manage').send({action:'view',token}).expect(403);
+ await http.post(base+'/manage').send({action:'confirm',token,version:1}).expect(201);
+ await http.post(base+'/manage').send({action:'move',token,version:1,startsAt:options.body.slots[3].startsAt}).expect(409);
+ expect((await http.post(base+'/manage').send({action:'move',token,version:2,startsAt:options.body.slots[3].startsAt}).expect(201)).body.status).toBe('CONFIRMED');
+ expect((await http.get(base+'?day='+date)).body.slots.some((s:{startsAt:string})=>s.startsAt===choice.startsAt)).toBe(true);
+});
+it('recuerda preferencias, deduplica eventos y conserva la derivación urgente y el aislamiento de recepción',async()=>{
+ const msg={channel:'Instagram',contactId:'prueba-1',name:'Ficticio',text:'Quiero un turno por la tarde',eventId:'m-1'};
+ const base='/api/v1/contact';
+ await http.post(base+'/manychat').send(msg).expect(403);
+ await http.get(base+'/workspace').set(auth('SPECIALIST')).expect(403);
+ const a=(await http.post(base+'/simulate').set(auth()).send(msg).expect(201)).body;
+ expect((await http.post(base+'/simulate').set(auth()).send(msg).expect(201)).body).toEqual(a);
+ const b=(await http.post(base+'/simulate').set(auth()).send({...msg,text:'urgencia',eventId:'m-2'}).expect(201)).body;
+ expect(b.urgent).toBe(true);
+ const list=await http.get(base+'/workspace').set(auth()).expect(200);
+ const t=list.body.threads.find((v:{id:string})=>v.id===a.threadId);
+ expect(t.data.period).toBe('afternoon');expect(t.data.messages.length).toBe(2);expect(t.data.human).toBe(true);
+});
+
+it('atribuye una reserva y un presupuesto aceptado a su campaña; reimportar gasto corrige el total',async()=>{
+ const date=addDays(tomorrow,51),base='/api/v1/booking/public/'+clinic;
+ await http.put('/api/v1/booking/hours/'+doctor).set(auth()).send({enabled:true,days:[0,1,2,3,4,5,6],start:'09:00',end:'16:00',minutes:'30',chairId}).expect(200);
+ const opt=(await http.get(base+'?day='+date).expect(200)).body.slots[0];
+ const idNumber='MARK-'+tag;
+ const adTags={utm_source:'google',utm_id:'123',utm_campaign:'Implantes',utm_medium:'cpc',gclid:'test-click'};
+ await http.post(base+'/reserve').send({requestId:randomUUID(),adTags,measure:true,startsAt:opt.startsAt,memberId:doctor,reason:'Control',consent:true,patient:{idType:'PASAPORTE',firstName:'Eva',lastName:'Ejemplo',idNumber,phone:'0991234567'}}).expect(201);
+ const p=(await owner.query('SELECT id FROM patients WHERE clinic_id=$1 AND id_number=$2',[clinic,idNumber])).rows[0].id;
+ const q=(await create('QUOTE',{patientId:p,data:{title:'Implantes',status:'DRAFT',validUntil:date,lines:[{description:'Plan',quantity:1,unitCents:320000}]}}).expect(201)).body;
+ const presented=(await update('QUOTE',q,{...q,data:{...q.data,status:'PRESENTED'}}).expect(200)).body;
+ await update('QUOTE',presented,{...presented,data:{...presented.data,status:'ACCEPTED'}}).expect(200);
+ const spend={platform:'Google',campaignId:'123',name:'Implantes',currency:'USD',day:localDay(),cents:30000};
+ await http.post('/api/v1/marketing/spend').set(auth()).send([spend]).expect(201);
+ await http.post('/api/v1/marketing/spend').set(auth()).send([{...spend,cents:20000}]).expect(201);
+ const route='/api/v1/marketing/report?from='+localDay()+'&to='+localDay();
+ await http.get(route).set(auth('SPECIALIST')).expect(403);
+ const r=(await http.get(route).set(auth()).expect(200)).body;
+ expect(r.rows.find((i:{campaignId:string})=>i.campaignId==='123')).toMatchObject({bookings:1,chats:0,spend:20000,closed:320000,accepted:1,collected:0,invoiced:0,expenseDays:1});
+ await http.post('/api/v1/marketing/import-spend').send([spend]).expect(403);
+});
+
+it('conserva la campaña desde el salto a WhatsApp hasta la reserva y cuenta un chat por contacto',async()=>{
+ const {ConfigService}=await import('@nestjs/config'),config=app.get(ConfigService);
+ const settings={CHANNEL_CLINIC_ID:clinic,MANYCHAT_BRIDGE_SECRET:'test-only-bridge-secret-'.repeat(2),PATIENT_BOOKING_ORIGIN:'https://agenda.example.test',CLINIC_WHATSAPP_TO:'593991234567'};
+ const previous=Object.fromEntries(Object.keys(settings).map(k=>[k,config.get(k)]));for(const [k,v] of Object.entries(settings))config.set(k,v);
+ try{
+   const base='/api/v1/booking/public/'+clinic;
+   await http.put('/api/v1/booking/hours/'+doctor).set(auth()).send({enabled:true,days:[0,1,2,3,4,5,6],start:'09:00',end:'17:30',minutes:'30',chairId}).expect(200);
+   const u=(await http.post(base+'/chat').send({measure:true,tags:{utm_id:'WA-001',utm_source:'meta',utm_campaign:'Implantes WhatsApp',ctwa_clid:'test-wa-click'}}).expect(201)).body.url;
+   const msg={name:'Ejemplo',contactId:'wa-chat-1',channel:'WhatsApp',text:new URL(u).searchParams.get('text'),eventId:'wa-id-1'};
+   const post=()=>http.post('/api/v1/contact/manychat').set({Authorization:'Bearer '+settings.MANYCHAT_BRIDGE_SECRET}).send(msg);
+   const reply=(await post().expect(201)).body;
+   expect((await post().expect(201)).body.threadId).toBe(reply.threadId);
+   const bookingUrl=new URL(reply.link);
+   const reference=bookingUrl.searchParams.get('ref');expect(reference).toBeTruthy();
+   const date=addDays(tomorrow,53);const [slot]=(await http.get(base+'?day='+date)).body.slots;
+   await http.post(base+'/reserve').send({memberId:slot.memberId,startsAt:slot.startsAt,touch:reference,requestId:randomUUID(),measure:true,reason:'Control',consent:true,patient:{idType:'PASAPORTE',idNumber:'WA-'+tag,firstName:'WA',lastName:'Prueba',phone:'0981234567'}}).expect(201);
+   const summary=(await http.get('/api/v1/marketing/report?from='+localDay()+'&to='+localDay()).set(auth()).expect(200)).body;
+   expect(summary.rows.find((r:{campaignId:string})=>r.campaignId==='WA-001')).toMatchObject({chats:1,bookings:1,spend:0,expenseDays:0});
+   const contact=(await http.get('/api/v1/contact/workspace').set(auth())).body.threads.find((v:{id:string})=>v.id===reply.threadId);
+   const person=(await owner.query('SELECT id FROM patients WHERE clinic_id=$1 AND id_number=$2',[clinic,'WA-'+tag])).rows[0].id;
+   await http.put('/api/v1/contact/thread/'+reply.threadId).set(auth()).send({patientId:person,verified:true,human:false,revision:contact.updatedAt,memo:'Identidad verificada para la prueba'}).expect(200);
+   const send=(eventId:string,text:string)=>http.post('/api/v1/contact/manychat').set({Authorization:'Bearer '+settings.MANYCHAT_BRIDGE_SECRET}).send({...msg,eventId,text});
+   expect((await send('wa-proposal','Buscar cita').expect(201)).body.reply).toContain('RESERVAR');
+   const confirmed=(await send('wa-confirm','RESERVAR').expect(201)).body;
+   expect(confirmed.reply).toContain('quedó confirmada');
+   expect((await send('wa-confirm','RESERVAR').expect(201)).body).toEqual(confirmed);
+   expect((await owner.query("SELECT count(*)::int AS n FROM practice_records WHERE clinic_id=$1 AND kind='APPOINTMENT' AND patient_id=$2 AND data->>'status'='CONFIRMED'",[clinic,person])).rows[0].n).toBe(1);
+ }finally{for(const [k,v] of Object.entries(previous))config.set(k,v);}
+});
+
+it('envía una sola plantilla consentida con enlace privado y mantiene separada la aceptación del proveedor',async()=>{
+ const {ConfigService}=await import('@nestjs/config'),{OutreachService}=await import('../src/modules/engagement/outreach.service');
+ const config=app.get(ConfigService),outreach=app.get(OutreachService);
+ const settings={CHANNEL_CLINIC_ID:clinic,WHATSAPP_PROVIDER:'cloud',REACTIVATION_AUTOSEND:'true',META_PHONE_ID:'123',META_ACCESS_TOKEN:'demo-mock',META_REACTIVATION_TEMPLATE:'retomar',META_TEMPLATE_LANGUAGE:'es',META_GRAPH_VERSION:'v27.0',PATIENT_BOOKING_ORIGIN:'https://agenda.example.test'};
+ const previous=Object.fromEntries(Object.keys(settings).map(k=>[k,config.get(k)]));for(const [k,v] of Object.entries(settings))config.set(k,v);
+ const fake=vi.fn(async()=>Response.json({messages:[{id:'meta-test-only'}]}));vi.stubGlobal('fetch',fake);
+ try{
+  await owner.query("UPDATE clinics SET settings=jsonb_build_object('messagingWindow',jsonb_build_object('start','00:00','end','24:00')) WHERE id=$1",[clinic]);
+  await owner.query("INSERT INTO patients(clinic_id,id_type,id_number,first_name,last_name,last_visit_at,phone_e164,whatsapp_opt_in,marketing_opt_in,tags,updated_at) VALUES($1,'PASAPORTE',$2,'Pregunta','Consentida',now()-interval '300 days','+593991234567',true,true,'{}',now())",[clinic,'OUT-'+tag]);
+  await outreach.tick(clinic);await outreach.tick(clinic);
+  expect(fake).toHaveBeenCalledTimes(1);
+  const r=(await http.get('/api/v1/contact/workspace').set(auth()).expect(200)).body.patients.find((x:{name:string})=>x.name==='Pregunta Consentida');
+  expect(r.delivery).toBe('ACCEPTED');
+  await http.put('/api/v1/contact/tracking/'+r.patientId).set(auth()).send({status:'OPT_OUT',reason:'Prefiere no recibir mensajes',note:''}).expect(200);
+  expect((await owner.query('SELECT marketing_opt_in FROM patients WHERE id=$1',[r.patientId])).rows[0].marketing_opt_in).toBe(false);
+ }finally{vi.unstubAllGlobals();for(const [k,v] of Object.entries(previous))config.set(k,v);}
+});
+
+it('recuerda la cita consentida por horario, respeta bajas y ofrece confirmación por enlace',async()=>{
+ const {ConfigService}=await import('@nestjs/config'),{OutreachService}=await import('../src/modules/engagement/outreach.service');
+ const config=app.get(ConfigService),outreach=app.get(OutreachService);
+ const settings={CHANNEL_CLINIC_ID:clinic,WHATSAPP_PROVIDER:'cloud',REACTIVATION_AUTOSEND:'false',APPOINTMENT_REMINDERS_AUTOSEND:'true',META_PHONE_ID:'123',META_ACCESS_TOKEN:'demo-mock',META_APPOINTMENT_TEMPLATE:'recordar_cita',PATIENT_BOOKING_ORIGIN:'https://agenda.example.test'};
+ const previous=Object.fromEntries(Object.keys(settings).map(k=>[k,config.get(k)]));for(const [k,v] of Object.entries(settings))config.set(k,v);
+ const fake=vi.fn(async(_url:string,_options:RequestInit)=>Response.json({messages:[{id:'mock-reminder'}]}));vi.stubGlobal('fetch',fake);
+ try{
+  await owner.query("UPDATE clinics SET settings=jsonb_build_object('messagingWindow',jsonb_build_object('start','00:00','end','24:00')) WHERE id=$1",[clinic]);
+  await owner.query('UPDATE patients SET whatsapp_opt_in=false WHERE clinic_id=$1',[clinic]);
+  const person=(await owner.query("INSERT INTO patients(clinic_id,id_type,id_number,first_name,last_name,phone_e164,whatsapp_opt_in,marketing_opt_in,tags,updated_at) VALUES($1,'PASAPORTE',$2,'Ana','Recuerdo','+593991234561',false,false,'{}',now()) RETURNING id",[clinic,'REM-'+tag])).rows[0].id;
+  const start=(hours:number)=>new Date(Date.now()+hours*3600000).toISOString();
+  const data={startsAt:start(12),minutes:30,chairId,reason:'Control',status:'PENDING',notes:'',recallDays:0};
+  const appointment=(await owner.query("INSERT INTO practice_records(clinic_id,patient_id,member_id,kind,data,updated_at) VALUES($1,$2,$3,'APPOINTMENT',$4,now()) RETURNING id",[clinic,person,doctor,data])).rows[0].id;
+  await outreach.tick(clinic);expect(fake).not.toHaveBeenCalled();
+  await owner.query('UPDATE patients SET whatsapp_opt_in=true WHERE id=$1',[person]);
+  await outreach.tick(clinic);await outreach.tick(clinic);expect(fake).toHaveBeenCalledTimes(1);
+  const template=JSON.parse(String(fake.mock.calls[0]![1].body)).template;
+  expect(template.name).toBe('recordar_cita');const link=new URL(template.components[0].parameters[2].text);
+  const token=new URLSearchParams(link.hash.slice(1)).get('c');
+  await http.post('/api/v1/booking/public/'+clinic+'/manage').send({action:'view',token}).expect(201).expect(r=>expect(r.body.startsAt).toBe(data.startsAt));
+  data.startsAt=start(16);data.status='CANCELLED';await owner.query('UPDATE practice_records SET data=$1 WHERE id=$2',[data,appointment]);
+  await outreach.tick(clinic);expect(fake).toHaveBeenCalledTimes(1);
+  data.status='CONFIRMED';await owner.query('UPDATE practice_records SET data=$1 WHERE id=$2',[data,appointment]);
+  await outreach.tick(clinic);await outreach.tick(clinic);expect(fake).toHaveBeenCalledTimes(2);
+  const reminders=(await http.get('/api/v1/contact/workspace').set(auth()).expect(200)).body.reminders;
+  expect(reminders.filter((r:{appointmentId:string;state:string})=>r.appointmentId===appointment&&r.state==='ACCEPTED')).toHaveLength(2);
+ }finally{vi.unstubAllGlobals();for(const [k,v] of Object.entries(previous))config.set(k,v);}
+});

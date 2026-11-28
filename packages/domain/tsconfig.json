@@ -1,0 +1,6 @@
+{
+  "extends": "@dental/config/tsconfig.base.json",
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "declaration": true, "outDir": "dist/esm", "rootDir": "src", "types": [] },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

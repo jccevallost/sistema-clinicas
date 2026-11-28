@@ -1,0 +1,67 @@
+# Entorno de desarrollo local (prompt §3.2 infra/docker). Todos los puertos escuchan solo en 127.0.0.1.
+# Uso: pnpm db:up (corre `docker compose --project-directory . -f infra/docker/docker-compose.yml`).
+# Secretos en .env de la raíz (ignorado por Git), generados con `pnpm run configure`.
+# MinIO y MailHog del prompt se reemplazan por RustFS y Mailpit (D-011, D-044).
+#
+# postgres  → un solo servidor con las bases `prototipo` (panel actual) y `dental` / `dental_test`
+#             (plataforma). Superusuario `dental_admin`, solo para crear roles y bases.
+# redis     → colas BullMQ (recordatorios, protocolos, reintentos)
+# s3        → RustFS, almacenamiento compatible S3 (radiografías, fotos, consentimientos, exportaciones)
+# mailpit   → captura de correo saliente (RIDE, accesos) en http://127.0.0.1:58025
+name: sistemaclinicas
+
+services:
+  postgres:
+    image: postgres:18.0
+    environment:
+      POSTGRES_DB: prototipo
+      POSTGRES_USER: dental_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecute pnpm run configure}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dental_admin -d prototipo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.2.11-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Ejecute pnpm run configure}"]
+    ports:
+      - "127.0.0.1:56379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Ejecute pnpm run configure}
+
+  s3:
+    image: rustfs/rustfs:1.0.5
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: dental
+      RUSTFS_SECRET_KEY: ${S3_ROOT_PASSWORD:?Ejecute pnpm run configure}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:59000:9000"
+      - "127.0.0.1:59001:9001"
+    volumes:
+      - s3_data:/data
+
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "127.0.0.1:51025:1025"
+      - "127.0.0.1:58025:8025"
+
+volumes:
+  pgdata:
+  redis_data:
+  s3_data:

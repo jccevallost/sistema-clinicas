@@ -1,0 +1,15 @@
+.quick-workspace { max-width: 70rem; }
+.quick-workspace details > summary { cursor:pointer; }
+.quick-offline { margin: 2rem auto; padding: 0 1rem; }
+.quick-status, .quick-status > div, .quick-option, .quick-action, .quick-job { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; }
+.quick-status { justify-content:space-between; padding:.9rem 1rem; border:1px solid #bed7cd; border-radius:12px; background:#f0f8f4; }
+.quick-status span, .quick-snapshot span { font-size:.875rem; }
+.quick-action { align-self:end; }
+.quick-snapshot { background:#f4f8f7; padding:1rem; border-radius:.75rem; }
+.quick-snapshot button { margin:.6rem .8rem 0 0; }
+.quick-note { white-space:pre-wrap; overflow-wrap:anywhere; }
+.quick-option { padding:.85rem 1rem; border:1px solid #d2ddd9; border-radius:.6rem; cursor:pointer; font-weight:600; }
+.quick-option input { width:1.15rem; height:1.15rem; }
+.quick-job { border-top:1px solid #d6e2de; padding:.8rem 0; }
+.quick-job .alert { flex-basis:100%; }
+.quick-tabs { margin:0; }

@@ -1,0 +1,22 @@
+# Dependencias y builds
+node_modules/
+dist/
+coverage/
+.turbo/
+.next/
+*.tsbuildinfo
+apps/api/src/generated/
+
+# Secretos y datos locales (nunca al repositorio)
+.env*
+!.env.example
+.local/
+logs/
+
+# Salidas de pruebas y herramientas
+test-results/
+playwright-report/
+artifacts/
+graphify-out/
+.sites-runtime/
+.DS_Store

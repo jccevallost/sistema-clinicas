@@ -1,0 +1,28 @@
+{
+  "name": "@dental/ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Componentes y tokens visuales compartidos (accesibles: contraste AA, objetivos t\u00e1ctiles \u2265 44 px, claro/oscuro).",
+  "type": "module",
+  "main": "src/index.tsx",
+  "types": "src/index.tsx",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./tokens.css": "./src/tokens.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@dental/config": "workspace:*",
+    "@dental/shared": "workspace:*",
+    "@types/react": "19.3.0",
+    "eslint": "9.39.5",
+    "react": "19.3.1",
+    "typescript": "6.0.3"
+  }
+}

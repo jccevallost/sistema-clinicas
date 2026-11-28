@@ -1,0 +1,58 @@
+# CI (prompt §16): lint, typecheck, pruebas (incluidas las de aislamiento multi-tenant contra
+# PostgreSQL real), build, auditoría de dependencias y verificación de deriva (migraciones y OpenAPI).
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18.0
+        env:
+          POSTGRES_USER: dental_admin
+          POSTGRES_PASSWORD: ci-solo-pruebas
+          POSTGRES_DB: postgres
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U dental_admin" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Configuración efímera de CI (secretos aleatorios, nunca en el repositorio)
+        run: |
+          echo "POSTGRES_PASSWORD=ci-solo-pruebas" > .env
+          pnpm run configure
+      - name: Roles, bases y migraciones
+        run: pnpm db:init
+
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      - name: Sin deriva entre schema.prisma y las migraciones
+        working-directory: apps/api
+        run: |
+          OUT=$(npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script)
+          echo "$OUT" | grep -q "empty migration" || { echo "$OUT"; echo "::error::schema.prisma y las migraciones no coinciden"; exit 1; }
+      - name: OpenAPI versionado al día
+        run: |
+          pnpm openapi
+          git diff --exit-code docs/openapi.json || { echo "::error::Regenere docs/openapi.json con pnpm openapi"; exit 1; }
+      - name: Auditoría de dependencias
+        run: pnpm audit --prod --audit-level high

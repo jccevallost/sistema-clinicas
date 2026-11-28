@@ -1,0 +1,24 @@
+{
+  "name": "@dental/domain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reglas de dominio puras: roles y permisos, módulos, estados, eventos, colas y parser de códigos GS1/HIBC. Sin dependencias de infraestructura.",
+  "type": "module",
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "exports": { ".": { "types": "./dist/esm/index.d.ts", "import": "./dist/esm/index.js", "require": "./dist/cjs/index.js" } },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@dental/config": "workspace:*",
+    "@vitest/coverage-v8": "5.1.0",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  }
+}

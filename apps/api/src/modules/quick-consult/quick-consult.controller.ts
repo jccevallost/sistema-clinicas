@@ -1,0 +1,114 @@
+import { createHash } from 'node:crypto';
+import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { effectiveGrant, type Permission } from '@dental/domain';
+import { QuickConsultDto, type QuickConsultCommand, type QuickConsultReceipt } from '@dental/shared';
+import { AuditService } from '../../common/audit/audit.service';
+import { PrismaService, type Tx } from '../../common/database/prisma.service';
+import { AppError } from '../../common/http/app-error';
+import { ApiZodBody, ZodPipe } from '../../common/http/zod';
+import { OutboxService } from '../../common/outbox/outbox.service';
+import { currentTenant } from '../../common/tenancy/tenant-context';
+import { RequirePermission } from '../identity/decorators';
+import { createPatient } from '../patients/create-patient';
+import { checkPracticeAppointment } from '../practice/appointment-check';
+
+function grant(permission: Permission) {
+  const ctx = currentTenant();
+  return effectiveGrant(ctx.role, permission, ctx.permissionsOverride);
+}
+
+async function checkPatient(tx: Tx, id: string, clinical = false) {
+  const assigned = grant('patient:read_demographics')?.scope === 'ASSIGNED'
+    || clinical && (grant('clinical:write')?.scope === 'ASSIGNED' || grant('patient:read_clinical')?.scope === 'ASSIGNED')
+    || grant('quote:write')?.scope === 'ASSIGNED';
+  const patient = await tx.patient.findFirst({
+    where: { id, deletedAt: null, ...(assigned ? { practiceRecords: { some: { deletedAt: null, memberId: currentTenant().membershipId, kind: { in: ['REFERRAL', 'APPOINTMENT'] } } } } : {}) },
+    select: { id: true, firstName: true, lastName: true },
+  });
+  if (!patient) throw new AppError(404, 'NOT_FOUND', 'Paciente no disponible en esta clínica o asignación.');
+  return patient;
+}
+
+@ApiTags('consulta rápida')
+@ApiBearerAuth()
+@Controller('quick-consult')
+@RequirePermission('patient:read_demographics')
+export class QuickConsultController {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly outbox: OutboxService) {}
+
+  @Get('context')
+  context() {
+    const ctx = currentTenant();
+    return this.prisma.tenant(async tx => {
+      const clinic = await tx.clinic.findUniqueOrThrow({ where: { id: ctx.clinicId }, select: { name: true } });
+      const team = await tx.clinicMembership.findFirstOrThrow({ where: { id: ctx.membershipId }, select: { user: { select: { fullName: true } } } });
+      const schedule = grant('schedule:write');
+      const doctors = schedule ? await tx.clinicMembership.findMany({ where: { clinicId: ctx.clinicId, active: true, role: { in: ['OWNER','DENTIST','SPECIALIST'] }, ...(schedule.scope !== 'ALL' ? { id: ctx.membershipId } : {}) }, select: { id: true, user: { select: { fullName: true } } } }) : [];
+      const chairs = schedule ? await tx.chair.findMany({ where: { active: true, site: { status: 'ACTIVE' } }, select: { id: true, name: true, site: { select: { name: true } } } }) : [];
+      return { clinicId: ctx.clinicId, memberId: ctx.membershipId, clinicName: clinic.name, userName: team.user.fullName,
+        canCreate: !!grant('patient:write'), canNote: !!grant('clinical:write'), canReadClinical: !!grant('patient:read_clinical'), canQuote: !!grant('quote:write'), canSchedule: !!schedule, doctors, chairs };
+    });
+  }
+
+  @Get('patients/:id')
+  snapshot(@Param('id', ParseUUIDPipe) id: string) {
+    return this.prisma.tenant(async tx => {
+      const clinical = !!grant('patient:read_clinical');
+      const patient = await checkPatient(tx, id, clinical);
+      const alerts = clinical ? await tx.clinicalAlert.findMany({ where: { patientId: id, active: true, deletedAt: null }, select: { severity: true, description: true }, orderBy: { createdAt: 'desc' } }) : [];
+      const notes = clinical ? await tx.practiceRecord.findMany({ where: { kind: 'NOTE', patientId: id, deletedAt: null }, select: { id: true, data: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 25 }) : [];
+      await this.audit.record(tx, { action: 'READ', entity: 'quick_consult.patient', entityId: id, patientId: id, diff: { clinical } });
+      return { ...patient, alerts, notes, cachedAt: new Date().toISOString() };
+    });
+  }
+
+  @Post('sync')
+  @ApiZodBody(QuickConsultDto)
+  sync(@Body(new ZodPipe(QuickConsultDto)) body: QuickConsultCommand) {
+    const ctx = currentTenant();
+    if (body.clinicId !== ctx.clinicId || body.memberId !== ctx.membershipId) throw new AppError(403, 'WORKSPACE_CHANGED', 'Inicie sesión con el mismo usuario y clínica del borrador.');
+    const need: Permission[] = [];
+    if (body.note) need.push('clinical:write');
+    if (body.quote) need.push('quote:write');
+    if (body.appointment) need.push('schedule:write');
+    if (body.patient.mode === 'new') need.push('patient:write');
+    if (need.some(p => !grant(p))) throw new AppError(403, 'FORBIDDEN', 'Sus permisos actuales impiden guardar esta consulta.');
+    const key = 'quick:' + body.operationId;
+    const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    return this.prisma.tenant(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'practice:' + ctx.clinicId}, 0))`;
+      const prior = await tx.idempotencyKey.findUnique({ where: { clinicId_actorUserId_key: { clinicId: ctx.clinicId, actorUserId: ctx.userId, key } } });
+      if (prior) {
+        if (prior.requestHash !== requestHash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'Esta versión de la consulta ya fue sincronizada.');
+        await checkPatient(tx, (prior.responseBody as QuickConsultReceipt).patientId, !!body.note);
+        return prior.responseBody;
+      }
+      const patient = body.patient.mode === 'new'
+        ? await createPatient(tx, body.patient.details, this.audit, this.outbox)
+        : await checkPatient(tx, body.patient.id, !!body.note);
+      const receipt: QuickConsultReceipt = { patientId: patient.id };
+      const save = async (kind: string, data: object, memberId: string | null) => {
+        const row = await tx.practiceRecord.create({ data: { clinicId: ctx.clinicId, kind, data, memberId, patientId: patient.id, createdBy: ctx.userId }, select: { id: true } });
+        await this.audit.record(tx, { action: 'CREATE', entity: 'practice.' + kind, entityId: row.id, patientId: patient.id, diff: { source: 'quick_consult', operationId: body.operationId } });
+        return row.id;
+      };
+      if (body.note) receipt.noteId = await save('NOTE', { text: body.note, capturedAt: body.capturedAt }, ctx.membershipId);
+      if (body.quote) receipt.quoteId = await save('QUOTE', body.quote, null);
+      if (body.appointment) {
+        const { memberId, data } = body.appointment;
+        if (grant('schedule:write')?.scope !== 'ALL' && memberId !== ctx.membershipId) throw new AppError(403, 'FORBIDDEN', 'Solo puede agendar para su propio calendario.');
+        const active = await tx.clinicMembership.findFirst({ where: { id: memberId, clinicId: ctx.clinicId, active: true, role: { in: ['OWNER','DENTIST','SPECIALIST'] } } });
+        if (!active) throw new AppError(409, 'DOCTOR_UNAVAILABLE', 'El profesional ya no está disponible.');
+        if (Date.parse(data.startsAt) <= Date.now()) throw new AppError(409, 'APPOINTMENT_EXPIRED', 'El horario elegido ya pasó. Seleccione uno nuevo.');
+        await checkPracticeAppointment(tx, data, memberId);
+        receipt.appointmentId = await save('APPOINTMENT', data, memberId);
+      }
+      await tx.idempotencyKey.create({ data: { clinicId: ctx.clinicId, actorUserId: ctx.userId, key, requestHash, responseCode: 201, responseBody: receipt } });
+      return receipt;
+    });
+  }
+}
+
+@Module({ controllers: [QuickConsultController] })
+export class QuickConsultModule {}

@@ -1,0 +1,40 @@
+{
+  "name": "plataforma-dental",
+  "version": "0.4.0",
+  "private": true,
+  "packageManager": "pnpm@12.19.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "configure": "node scripts/configure.mjs",
+    "db:up": "docker compose --project-directory . -f infra/docker/docker-compose.yml up -d --wait",
+    "db:down": "docker compose --project-directory . -f infra/docker/docker-compose.yml down",
+    "db:init": "node scripts/init-database.mjs",
+    "db:seed": "pnpm --filter @dental/api seed",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "dev:api": "turbo run dev --filter @dental/api",
+    "dev:worker": "turbo run dev --filter @dental/worker",
+    "dev:web": "turbo run dev --filter @dental/web",
+    "dev:patient": "turbo run dev --filter @dental/patient",
+    "openapi": "pnpm --filter @dental/api openapi",
+    "proto:config": "node apps/prototype/scripts/configure-local.mjs",
+    "proto:db:init": "node apps/prototype/scripts/init-database.mjs",
+    "proto:dev": "pnpm --filter @dental/prototype dev",
+    "proto:test": "tsx --test apps/prototype/tests/integration/*.test.ts",
+    "proto:test:e2e": "playwright test -c apps/prototype/playwright.config.ts",
+    "demo:codigo": "node scripts/codigo-2fa.mjs",
+    "test:visual": "SLOWMO=600 playwright test -c apps/web/e2e/playwright.config.ts --headed",
+    "test:e2e": "playwright test -c apps/web/e2e/playwright.config.ts",
+    "test:visual:reporte": "playwright show-report .local/e2e-reporte"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.1",
+    "tsx": "4.20.6",
+    "turbo": "2.11.11"
+  }
+}

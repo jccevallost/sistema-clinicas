@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { PatientBrief } from '../components/PatientBrief';
+import { DentalChart, EndoChart } from '../components/DentalChart';
+import { Icon } from '../components/Icon';
+import { Feedback, Modal, useRecords, Empty } from '../components/PracticeUI';
+import { Quotes } from './Quotes';
+import { ClinicalStudio } from '../components/ClinicalStudio';
+import { QuickNotes } from './QuickConsult';
+import { Referrals, Traceability } from './ClinicalOperations';
+import { useParams, Link } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ALERT_TYPES } from '@dental/domain';
+import { Button, Field } from '@dental/ui';
+import { api, HttpError } from '../api';
+import { can, fmtDate, useMe } from '../session';
+import type { Patient } from './Patients';
+
+type Alert = { id: string; type: string; code: string | null; description: string; severity: 'LOW' | 'MEDIUM' | 'HIGH'; active: boolean; verifiedAt: string | null };
+const TYPE_LABEL: Record<string, string> = { ALLERGY: 'Alergia', MEDICATION: 'Medicación', CONDITION: 'Condición', PREGNANCY: 'Embarazo', OTHER: 'Otra' };
+const SEV: Record<Alert['severity'], string> = { LOW: 'Baja', MEDIUM: 'Media', HIGH: 'Alta' };
+
+export function PatientDetail() {
+  const { id = '' } = useParams();
+  const { data: me } = useMe();
+  const qc = useQueryClient();
+  const [tab,setTab] = useState('resumen');
+  const [edit,setEdit] = useState(false);
+  const patch = useMutation({ mutationFn: (body: Record<string,unknown>) => api(`/patients/${id}`, {method:'PATCH',body:JSON.stringify(body)}), onSuccess:()=>{void qc.invalidateQueries({queryKey:['patient',id]}); void qc.invalidateQueries({queryKey:['patients']});setEdit(false);} });
+  const p = useQuery({ queryKey: ['patient', id], queryFn: () => api<Patient>(`/patients/${id}`) });
+  const clinical = can(me, 'patient:read_clinical');
+  const alerts = useQuery({ queryKey: ['alerts', id], queryFn: () => api<Alert[]>(`/patients/${id}/alerts`), enabled: clinical, retry: false });
+  const add = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api(`/patients/${id}/alerts`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts', id] }),
+  });
+  if (p.isLoading) return <p>Cargando…</p>;
+  if (p.error) return <p className="alert">{p.error instanceof HttpError ? p.error.message : 'No se pudo cargar.'}</p>;
+  const d = p.data!;
+  return (
+    <div className="stack">
+      <Link className="back-link" to="/pacientes"><Icon name="chevron" size={15} style={{transform:'rotate(180deg)'}}/>Directorio de pacientes</Link>
+      <div className="page-head"><div className="patient-hero"><span className="avatar">{d.firstName[0]}{d.lastName[0]}</span><div><span className="eyebrow">HISTORIA DEL PACIENTE</span><h1>{d.firstName} {d.lastName}</h1><p className="lead">{d.idType} {d.idNumber} · <span className="badge ok">{d.status==='ACTIVE'?'Activo':d.status}</span></p></div></div><div className="page-actions">{can(me,'patient:write')&&<Button variant="secondary" onClick={()=>setEdit(true)}>Editar datos</Button>}{can(me,'schedule:write')&&<Link className="btn" to={`/agenda?nuevo=1&paciente=${id}`}><Icon name="calendar" size={17}/>Agendar cita</Link>}</div></div>
+      {clinical&&alerts.data?.some(a=>a.active&&a.severity==='HIGH')&&<div className="alert"><Icon name="alert" size={17}/> <strong>Revisar antes de la atención:</strong> {alerts.data.filter(a=>a.active&&a.severity==='HIGH').map(a=>a.description).join(' · ')}</div>}
+      <div className="tabs">{[['resumen','Resumen'],...(clinical?[['odontograma','Odontograma'],['endodograma','Endodograma'],['estetica','Estética y archivos'],['interconsultas','Interconsultas'],['historia','Evolución']]:[]),...(can(me,'quote:write')?[['presupuestos','Presupuestos']]:[]),...(can(me,'traceability:write')?[['trazabilidad','Trazabilidad']]:[])].map(([key,label])=><button className={tab===key?'active':''} onClick={()=>setTab(key!)} key={key}>{label}</button>)}</div>
+      {tab==='resumen'&&<>{clinical&&<PatientBrief id={id}/>}
+
+      <section className="card">
+        <h2>Datos generales</h2>
+        <dl className="kv">
+          <dt>Teléfono</dt><dd>{d.phoneE164 ?? '—'}</dd>
+          <dt>Correo</dt><dd>{d.email ?? '—'}</dd>
+          <dt>Nacimiento</dt><dd>{d.birthDate ? d.birthDate.slice(0, 10) : '—'}</dd>
+          <dt>WhatsApp</dt><dd>{d.whatsappOptIn ? 'Aceptó' : 'No'}</dd>
+          <dt>Dirección</dt><dd>{d.address||'Sin registrar'}</dd><dt>Ocupación</dt><dd>{d.occupation||'Sin registrar'}</dd><dt>Emergencia</dt><dd>{d.emergencyContact?`${d.emergencyContact.name} · ${d.emergencyContact.relationship} · ${d.emergencyContact.phone}`:'Sin registrar'}</dd><dt>Representante</dt><dd>{d.guardian?`${d.guardian.name} · ${d.guardian.phone}`:'No registrado'}</dd><dt>Seguro / convenio</dt><dd>{d.insurance?`${d.insurance.provider} · ${d.insurance.policy}`:'Sin registrar'}</dd><dt>Origen</dt><dd>{d.referralSource||'Sin registrar'}</dd>
+          <dt>Marketing</dt><dd>{d.marketingOptIn ? 'Aceptó' : 'No'}</dd>
+        </dl>
+      </section>
+      <section className="card">
+<h2>Alertas clínicas</h2><Feedback error={alerts.error??add.error}/>
+        {!clinical ? (
+          <p className="alert">Su rol no tiene acceso a datos clínicos. Si se intenta leerlos directamente por la API, el sistema lo rechaza y lo registra en la auditoría.</p>
+        ) : (
+          <>
+            <p className="note small">Cada vez que se abre esta sección, la lectura queda registrada en la auditoría (quién, cuándo, desde dónde).</p>
+            <ul>
+              {alerts.data?.map(a => (
+                <li key={a.id} style={{ margin: '8px 0' }}>
+                  <span className={`badge ${a.severity === 'HIGH' ? 'bad' : 'accent'}`}>{TYPE_LABEL[a.type]} · {SEV[a.severity]}</span> {a.description} {a.code && <code>({a.code})</code>}
+                  {a.verifiedAt && <span className="muted small"> — verificada {fmtDate(a.verifiedAt)}</span>}
+                </li>
+              ))}
+              {alerts.data?.length === 0 && <li className="muted">Sin alertas registradas.</li>}
+            </ul>
+            {can(me, 'clinical:write') && (
+              <form className="row" aria-label="Nueva alerta" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); add.mutate({ type: f.get('type'), code: f.get('code') || undefined, description: f.get('description'), severity: f.get('severity') }); e.currentTarget.reset(); }}>
+                <Field label="Tipo"><select name="type">{ALERT_TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></Field>
+                <Field label="Descripción"><input name="description" required placeholder="Ej.: toma warfarina" /></Field>
+                <Field label="Código"><input name="code" placeholder="ANTICOAGULANT" /></Field>
+                <Field label="Severidad"><select name="severity" defaultValue="MEDIUM"><option value="LOW">Baja</option><option value="MEDIUM">Media</option><option value="HIGH">Alta</option></select></Field>
+                <Button type="submit">Agregar alerta</Button>
+              </form>
+            )}
+          </>
+        )}
+      </section></>}
+      {tab==='odontograma'&&clinical&&<DentalChart patientId={id}/>}
+      {tab==='endodograma'&&clinical&&<EndoChart patientId={id}/>}
+      {tab==='estetica'&&clinical&&<ClinicalStudio key={id} patientId={id} writable={can(me,'clinical:write')}/>}
+      {tab==='presupuestos'&&can(me,'quote:write')&&<Quotes patientId={id}/>}
+      {tab==='interconsultas'&&clinical&&<Referrals patientId={id}/>}
+      {tab==='trazabilidad'&&can(me,'traceability:write')&&<Traceability patientId={id}/>}
+      {tab==='historia'&&clinical&&<PatientHistory patientId={id}/>}
+      {edit&&<Modal title="Editar datos del paciente" onClose={()=>setEdit(false)}><form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);patch.mutate({firstName:f.get('first'),lastName:f.get('last'),phone:f.get('phone')||undefined,email:f.get('email')||undefined,address:f.get('address'),occupation:f.get('occupation'),referralSource:d.referralSource??undefined});}}><div className="form-grid"><Field label="Nombres"><input name="first" defaultValue={d.firstName} required/></Field><Field label="Apellidos"><input name="last" defaultValue={d.lastName} required/></Field><Field label="Teléfono"><input name="phone" defaultValue={d.phoneE164??''}/></Field><Field label="Correo"><input name="email" type="email" defaultValue={d.email??''}/></Field><Field label="Dirección"><input name="address" defaultValue={d.address??''}/></Field><Field label="Ocupación"><input name="occupation" defaultValue={d.occupation??''}/></Field></div><Feedback error={patch.error}/><div className="form-footer"><Button disabled={patch.isPending}>Guardar cambios</Button></div></form></Modal>}
+    </div>
+  );
+}
+
+function PatientHistory({patientId}:{patientId:string}){
+ const dental=useRecords('DENTAL',patientId);const endo=useRecords('ENDO',patientId);const referrals=useRecords('REFERRAL',patientId);
+ const items=[...(dental.data??[]).map(r=>({id:r.id,at:r.updatedAt,title:`Pieza ${r.data.tooth} · ${r.data.condition}`,text:r.data.notes,version:r.version})),...(endo.data??[]).map(r=>({id:r.id,at:r.updatedAt,title:`Endodoncia · Pieza ${r.data.tooth}`,text:r.data.diagnosis+' · '+r.data.notes,version:r.version})),...(referrals.data??[]).map(r=>({id:r.id,at:r.updatedAt,title:`Interconsulta · ${r.data.specialty}`,text:r.data.response||r.data.reason,version:r.version}))].sort((a,b)=>b.at.localeCompare(a.at));
+ return <section className="card"><h2>Evolución del paciente</h2><QuickNotes patientId={patientId}/><p className="muted small">Estado más reciente de cada registro. Las modificaciones previas y su autor se conservan en Auditoría.</p><Feedback error={dental.error??endo.error??referrals.error}/>{items.map(r=><article className="timeline-item" key={r.id}><time>{fmtDate(r.at)} · v{r.version}</time><h3>{r.title}</h3><p className="small muted">{r.text||'Sin observaciones'}</p></article>)}{!items.length&&<Empty title="Sin hallazgos ni interconsultas registrados" text="Los hallazgos, tratamientos y respuestas de especialistas aparecerán en esta línea de tiempo."/>}</section>;
+}

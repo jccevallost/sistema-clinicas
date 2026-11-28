@@ -1,0 +1,599 @@
+// =============================================================================
+// Esquema de la Fase 0 (prompt v2 §7.1, §7.2 y transversales de §3.5 / §5 / §15).
+// El modelo completo (§7.1–§7.14) está en docs/MODELO_DATOS.md; cada fase agrega sus tablas
+// con su propia migración, con estas mismas convenciones:
+//   - snake_case en la base (@@map/@map), camelCase en TypeScript.
+//   - PK uuid (uuidv7() de PostgreSQL 18, ordenable por tiempo).
+//   - Toda tabla de negocio: clinic_id NOT NULL + created_at, updated_at, created_by, updated_by.
+//   - deleted_at (borrado lógico) en datos clínicos y financieros.
+//   - Montos NUMERIC(12,2) USD. Instantes timestamptz (UTC), mostrados en America/Guayaquil.
+//   - FK compuestas (clinic_id, x_id) → (clinic_id, id): la base impide enlazar filas de otra clínica.
+//   - Aislamiento: RLS (migración security) + guard de la API (defensa doble, §3.4).
+// =============================================================================
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  DENTIST
+  SPECIALIST
+  RECEPTION
+  ASSISTANT
+  ACCOUNTANT
+  LAB_EXTERNAL
+  PATIENT
+}
+
+enum ModuleCode {
+  BASE
+  COMMERCIAL
+  TRACE
+  FINANCE
+  LOYALTY
+}
+
+enum DeploymentMode {
+  SAAS
+  DEDICATED
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum IdType {
+  CEDULA
+  PASAPORTE
+  RUC
+}
+
+enum PatientStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum AlertType {
+  ALLERGY
+  MEDICATION
+  CONDITION
+  PREGNANCY
+  OTHER
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum DataConsentKind {
+  DATA
+  WHATSAPP
+  MARKETING
+  THIRD_PARTY_SHARE
+}
+
+enum AuditAction {
+  READ
+  CREATE
+  UPDATE
+  DELETE
+  EXPORT
+  DOWNLOAD
+  SHARE
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  SWITCH_CLINIC
+  TOTP_ENABLED
+  PERMISSION_DENIED
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
+// -----------------------------------------------------------------------------
+// 7.1 Tenancy e identidad
+// -----------------------------------------------------------------------------
+
+model Clinic {
+  engagementEntries EngagementEntry[]
+  id             String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Nombre comercial (marca de la clínica; la del proveedor solo va en login y "Acerca de").
+  name           String
+  legalName      String?        @map("legal_name")
+  ruc            String?
+  slug           String         @unique
+  logoKey        String?        @map("logo_key")
+  /// {"primary":"#0B5FA5","accent":"#11A683"}
+  brandColors    Json           @default("{}") @map("brand_colors")
+  timezone       String         @default("America/Guayaquil")
+  deploymentMode DeploymentMode @default(SAAS) @map("deployment_mode")
+  planCode       String?        @map("plan_code")
+  /// Configuración sin código (horario de envío, inactividad de sesión, umbrales…), validada con zod en la API.
+  settings       Json           @default("{}")
+  status         RecordStatus   @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy      String?        @map("created_by") @db.Uuid
+  updatedBy      String?        @map("updated_by") @db.Uuid
+
+  clinicalArtifacts ClinicalArtifact[]
+  practiceRecords PracticeRecord[]
+  operations     ClinicOperation[]
+  sites          Site[]
+  modules        ClinicModule[]
+  usage          UsageCounter[]
+  memberships    ClinicMembership[]
+  chairs         Chair[]
+  patients       Patient[]
+  clinicalAlerts ClinicalAlert[]
+  dataConsents   DataConsent[]
+  outboxEvents   OutboxEvent[]
+  pricing        PricingConfig[]
+  idempotency    IdempotencyKey[]
+  refreshTokens  RefreshToken[]
+
+  @@map("clinics")
+}
+
+model Site {
+  id           String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId     String       @map("clinic_id") @db.Uuid
+  name         String
+  address      String?
+  phoneE164    String?      @map("phone_e164")
+  /// {"mon":[["08:00","13:00"],["14:00","19:00"]], …}
+  openingHours Json         @default("{}") @map("opening_hours")
+  status       RecordStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy    String?      @map("created_by") @db.Uuid
+  updatedBy    String?      @map("updated_by") @db.Uuid
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id])
+  operations ClinicOperation[]
+  chairs Chair[]
+
+  @@unique([clinicId, id])
+  @@map("sites")
+}
+
+/// Módulos activos por clínica (§15). BASE no se puede desactivar (CHECK en la migración security).
+model ClinicModule {
+  clinicId   String     @map("clinic_id") @db.Uuid
+  moduleCode ModuleCode @map("module_code")
+  enabled    Boolean    @default(true)
+  config     Json       @default("{}")
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy  String?    @map("updated_by") @db.Uuid
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@id([clinicId, moduleCode])
+  @@map("clinic_modules")
+}
+
+/// Medición de uso por clínica y mes (mensajes por categoría, tokens de IA, facturas, almacenamiento) — D1.
+model UsageCounter {
+  clinicId String  @map("clinic_id") @db.Uuid
+  /// YYYY-MM en America/Guayaquil
+  period   String  @db.Char(7)
+  /// p. ej. whatsapp.utility, whatsapp.marketing, ai.tokens_in, sri.invoice, storage.gb
+  metric   String
+  quantity Decimal @default(0) @db.Decimal(14, 3)
+  costUsd  Decimal @default(0) @map("cost_usd") @db.Decimal(12, 5)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@id([clinicId, period, metric])
+  @@map("usage_counters")
+}
+
+/// Tarifas de terceros (WhatsApp, pasarelas, SRI, IA). Regla 23.8: nunca en el código.
+/// clinic_id NULL = tarifa por defecto de la plataforma; una fila de la clínica la sobrescribe.
+model PricingConfig {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String?  @map("clinic_id") @db.Uuid
+  provider  String
+  concept   String
+  unitCost  Decimal  @map("unit_cost") @db.Decimal(12, 5)
+  /// UNIT (por mensaje/comprobante/token) o PERCENT (sobre el monto)
+  unit      String   @default("UNIT")
+  currency  String   @default("USD") @db.Char(3)
+  /// Margen del proveedor sobre el costo real (§15; por defecto 0 %).
+  marginPct Decimal  @default(0) @map("margin_pct") @db.Decimal(5, 2)
+  validFrom DateTime @map("valid_from") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy String?  @map("created_by") @db.Uuid
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+
+  @@index([provider, concept, validFrom])
+  @@map("pricing_config")
+}
+
+/// Identidad global (sin clinic_id). Un especialista itinerante es UN usuario con varias membresías.
+model User {
+  id                   String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  email                String     @unique
+  phoneE164            String?    @map("phone_e164")
+  fullName             String     @map("full_name")
+  passwordHash         String?    @map("password_hash")
+  /// Secreto TOTP cifrado (AES-256-GCM con FIELD_ENCRYPTION_KEY).
+  totpSecretEnc        String?    @map("totp_secret_enc")
+  totpEnabled          Boolean    @default(false) @map("totp_enabled")
+  status               UserStatus @default(ACTIVE)
+  /// Registro profesional (ACESS / Senescyt)
+  professionalRegistry String?    @map("professional_registry")
+  failedLoginCount     Int        @default(0) @map("failed_login_count")
+  lockedUntil          DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt          DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt    DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships   ClinicMembership[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+/// Refresh token rotativo (cookie httpOnly). Se guarda solo el hash. Reutilizar uno rotado revoca la familia.
+/// Lleva la clínica activa: refrescar conserva el contexto; cambiar de clínica emite otro.
+model RefreshToken {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  clinicId     String    @map("clinic_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  /// La sesión ya pasó el segundo factor (o el rol no lo exige).
+  mfa          Boolean   @default(false)
+  userAgent    String?   @map("user_agent")
+  ip           String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model ClinicMembership {
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId            String    @map("clinic_id") @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  role                Role
+  /// {"grant":{"reports:financial":{"scope":"ALL"}},"revoke":["quote:discount"]} — ver @dental/domain
+  permissionsOverride Json?     @map("permissions_override")
+  specialty           String?
+  color               String?
+  active              Boolean   @default(true)
+  lastUsedAt          DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy           String?   @map("created_by") @db.Uuid
+  updatedBy           String?   @map("updated_by") @db.Uuid
+
+  practiceRecords PracticeRecord[]
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([clinicId, userId])
+  @@unique([clinicId, id])
+  @@index([userId])
+  @@map("clinic_memberships")
+}
+
+model Chair {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String   @map("clinic_id") @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+  site   Site   @relation(fields: [clinicId, siteId], references: [clinicId, id])
+
+  @@unique([clinicId, id])
+  @@map("chairs")
+}
+
+// -----------------------------------------------------------------------------
+// 7.2 Pacientes
+// -----------------------------------------------------------------------------
+
+model Patient {
+  id                  String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId            String        @map("clinic_id") @db.Uuid
+  idType              IdType        @map("id_type")
+  idNumber            String        @map("id_number")
+  firstName           String        @map("first_name")
+  lastName            String        @map("last_name")
+  birthDate           DateTime?     @map("birth_date") @db.Date
+  sex                 String?       @db.Char(1)
+  phoneE164           String?       @map("phone_e164")
+  whatsappOptIn       Boolean       @default(false) @map("whatsapp_opt_in")
+  marketingOptIn      Boolean       @default(false) @map("marketing_opt_in")
+  email               String?
+  address             String?
+  occupation          String?
+  emergencyContact    Json?         @map("emergency_contact")
+  /// Representante legal si es menor: {"name","relationship","idNumber","phone"}
+  guardian            Json?
+  insurance           Json?
+  referralSource      String?       @map("referral_source")
+  referredByPatientId String?       @map("referred_by_patient_id") @db.Uuid
+  status              PatientStatus @default(ACTIVE)
+  tags                String[]
+  riskScore           Int?          @map("risk_score") @db.SmallInt
+  lastVisitAt         DateTime?     @map("last_visit_at") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy           String?       @map("created_by") @db.Uuid
+  updatedBy           String?       @map("updated_by") @db.Uuid
+  deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(3)
+
+  clinicalArtifacts ClinicalArtifact[]
+  practiceRecords PracticeRecord[]
+  clinic     Clinic          @relation(fields: [clinicId], references: [id])
+  referredBy Patient?        @relation("PatientReferral", fields: [clinicId, referredByPatientId], references: [clinicId, id])
+  referrals  Patient[]       @relation("PatientReferral")
+  alerts     ClinicalAlert[]
+  consents   DataConsent[]
+
+  @@unique([clinicId, id])
+  @@unique([clinicId, idType, idNumber])
+  @@index([clinicId, phoneE164])
+  @@map("patients")
+}
+
+/// Alerta clínica estructurada. Sin verificar en más de 12 meses → pedir verificación en la próxima cita.
+model ClinicalAlert {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId    String    @map("clinic_id") @db.Uuid
+  patientId   String    @map("patient_id") @db.Uuid
+  type        AlertType
+  /// Código del catálogo (p. ej. ANTICOAGULANT, LATEX)
+  code        String?
+  description String
+  severity    Severity  @default(MEDIUM)
+  active      Boolean   @default(true)
+  verifiedBy  String?   @map("verified_by") @db.Uuid
+  verifiedAt  DateTime? @map("verified_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedBy   String?   @map("updated_by") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [clinicId, patientId], references: [clinicId, id])
+
+  @@index([clinicId, patientId])
+  @@map("clinical_alerts")
+}
+
+/// Consentimientos de datos (LOPDP): tratamiento, WhatsApp, marketing (separado) y terceros (por derivación).
+model DataConsent {
+  id             String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId       String          @map("clinic_id") @db.Uuid
+  patientId      String          @map("patient_id") @db.Uuid
+  kind           DataConsentKind
+  granted        Boolean
+  /// Alcance (qué se comparte y con quién, para THIRD_PARTY_SHARE)
+  scope          Json            @default("{}")
+  evidenceFileId String?         @map("evidence_file_id") @db.Uuid
+  grantedAt      DateTime        @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt      DateTime?       @map("revoked_at") @db.Timestamptz(3)
+  createdBy      String?         @map("created_by") @db.Uuid
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [clinicId, patientId], references: [clinicId, id])
+
+  @@index([clinicId, patientId, kind])
+  @@map("data_consents")
+}
+
+// -----------------------------------------------------------------------------
+// Transversales: auditoría (§5), outbox (§3.5), idempotencia, webhooks
+// -----------------------------------------------------------------------------
+
+/// Auditoría inmutable (solo inserción; hash encadenado por clínica; UPDATE/DELETE/TRUNCATE bloqueados).
+model AuditLog {
+  id                BigInt      @id @default(autoincrement())
+  clinicId          String?     @map("clinic_id") @db.Uuid
+  actorUserId       String?     @map("actor_user_id") @db.Uuid
+  actorMembershipId String?     @map("actor_membership_id") @db.Uuid
+  actorRole         Role?       @map("actor_role")
+  action            AuditAction
+  entity            String
+  entityId          String?     @map("entity_id")
+  patientId         String?     @map("patient_id") @db.Uuid
+  /// Diferencia de campos (nunca contraseñas, tokens ni secretos)
+  diff              Json?
+  ip                String?
+  userAgent         String?     @map("user_agent")
+  requestId         String?     @map("request_id")
+  at                DateTime    @default(now()) @db.Timestamptz(3)
+  prevHash          String?     @map("prev_hash")
+  hash              String?
+
+  @@index([clinicId, at])
+  @@index([clinicId, patientId, at])
+  @@index([clinicId, entity, entityId])
+  @@map("audit_logs")
+}
+
+/// Outbox transaccional: el evento se escribe en la misma transacción que el cambio;
+/// el worker lo publica en BullMQ (jobId = id → sin duplicados).
+model OutboxEvent {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId    String    @map("clinic_id") @db.Uuid
+  type        String
+  payload     Json
+  occurredAt  DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@index([processedAt, availableAt])
+  @@map("outbox_events")
+}
+
+/// Idempotencia de escrituras (cabecera Idempotency-Key).
+model IdempotencyKey {
+  clinicId     String   @map("clinic_id") @db.Uuid
+  actorUserId  String   @map("actor_user_id") @db.Uuid
+  key          String
+  requestHash  String   @map("request_hash")
+  responseCode Int      @map("response_code")
+  responseBody Json     @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@id([clinicId, actorUserId, key])
+  @@map("idempotency_keys")
+}
+
+/// Bandeja de webhooks entrantes (pasarelas, Deuna, WhatsApp). UNIQUE(provider, external_id) = idempotencia.
+/// Global: la clínica se resuelve al procesar.
+model WebhookEvent {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  provider    String
+  externalId  String    @map("external_id")
+  clinicId    String?   @map("clinic_id") @db.Uuid
+  signatureOk Boolean   @map("signature_ok")
+  payload     Json
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+
+  @@unique([provider, externalId])
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+/// Registros operativos de la demo; payload por tipo validado por contratos compartidos.
+/// Versionado optimista; los vínculos de paciente y profesional se aíslan con FK compuestas y RLS.
+model PracticeRecord {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String   @map("clinic_id") @db.Uuid
+  kind      String
+  patientId String?  @map("patient_id") @db.Uuid
+  memberId  String?  @map("member_id") @db.Uuid
+  data      Json
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  clinic    Clinic @relation(fields: [clinicId], references: [id])
+  patient   Patient? @relation(fields: [clinicId, patientId], references: [clinicId, id])
+  member    ClinicMembership? @relation(fields: [clinicId, memberId], references: [clinicId, id])
+  @@unique([clinicId, id])
+  @@index([clinicId, kind, patientId])
+  @@index([clinicId, kind, memberId])
+  @@map("practice_records")
+}
+
+/// Valoraciones inmutables y originales clínicos privados. Las listas excluyen el contenido binario.
+model ClinicalArtifact {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId    String   @map("clinic_id") @db.Uuid
+  patientId   String   @map("patient_id") @db.Uuid
+  kind        String
+  title       String
+  details     Json     @default("{}")
+  mediaType   String?  @map("media_type")
+  byteLength  Int      @default(0) @map("byte_length")
+  sha256      String?
+  content     Bytes?
+  version     Int      @default(1)
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic      Clinic   @relation(fields: [clinicId], references: [id])
+  patient     Patient  @relation(fields: [clinicId, patientId], references: [clinicId, id])
+
+  @@index([clinicId, patientId, createdAt])
+  @@map("clinical_artifacts")
+}
+
+/// Libro operativo de caja, insumos, órdenes de laboratorio y mensajes de equipo.
+model ClinicOperation {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId    String   @map("clinic_id") @db.Uuid
+  siteId      String?  @map("site_id") @db.Uuid
+  requestKey  String   @map("request_key") @db.Uuid
+  kind        String
+  day         DateTime @db.Date
+  label       String
+  reference   String
+  amountCents Int      @default(0) @map("amount_cents")
+  units       Int      @default(0)
+  data        Json     @default("{}")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+  site Site? @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict)
+
+  @@unique([clinicId, requestKey])
+  @@index([clinicId, kind, day])
+  @@index([clinicId, siteId, reference])
+  @@map("clinic_operations")
+}
+
+/// Disponibilidad publicada, conversaciones y seguimiento por clínica.
+model EngagementEntry {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String   @map("clinic_id") @db.Uuid
+  kind      String
+  key       String
+  data      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic    Clinic   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  @@unique([clinicId, kind, key])
+  @@map("engagement_entries")
+}

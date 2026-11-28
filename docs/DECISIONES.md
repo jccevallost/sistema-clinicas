@@ -1,0 +1,86 @@
+# Decisiones
+
+Registro según el prompt v2 §0.3: fecha, decisión, alternativas y motivo.
+
+Estados:
+- **Vigente**.
+- **Reemplazada por D-xxx**: se conserva por trazabilidad.
+- **[confirmar]**: espera validación de New Era, del contador o de un abogado.
+
+## Vigentes
+
+| ID | Fecha | Decisión | Alternativas | Motivo |
+|---|---|---|---|---|
+| D-003 | 2026-11-26 | API **REST + OpenAPI**, con prefijo `/api/v1` | GraphQL (plan del prototipo) | Lo pide el prompt (§4 y §8). `docs/openapi.json` se versiona y CI verifica que esté al día |
+| D-005 | 2026-11-26 | **Prisma 7** para el modelo y el acceso; **SQL versionado** para RLS, CHECK, triggers y funciones | TypeORM; solo SQL | Prompt §4. Una sola carpeta de migraciones; CI verifica que no haya deriva |
+| D-006 | 2026-11-26 | Plataforma en la base `dental`, en el mismo servidor que el prototipo (`prototipo`) | Un servidor por app | Desarrollo simple; en producción se usa RDS propio |
+| D-007 | 2026-11-26 | RLS **sin FORCE** y tres roles: `dental_admin` (solo crea roles y bases), `dental_owner` (dueño de las tablas) y `dental_app` (API y worker, `NOBYPASSRLS`) | FORCE RLS con política de bypass | El dueño migra y provisiona sin contexto; la API nunca usa ese rol. Lo verifican las pruebas |
+| D-008 | 2026-11-26 | **FK compuestas `(clinic_id, x_id)`** entre entidades de una clínica | FK simples + RLS | Las FK no pasan por RLS; sin esto se podrían enlazar filas ajenas |
+| D-009 | 2026-11-26 | IDs **UUIDv7** generados por PostgreSQL 18 | UUIDv4; serial | Ordenables (buen índice) y no adivinables. El cliente sin conexión también puede generarlos (§17) |
+| D-010 | 2026-11-26 | Dinero en `numeric(12,2)` USD; tarifas en `numeric(12,5)` | Centavos enteros | Lo pide el prompt §7 |
+| D-011 | 2026-11-26 | S3 local con **RustFS** | MinIO (prompt §3.2) | La imagen `minio/minio` ya no se publica en Docker Hub. En producción se usa S3 de AWS |
+| D-012 | 2026-11-26 | **Simuladores** para WhatsApp, tarjeta, SRI y LLM, marcados `PENDIENTE_CREDENCIALES` | Integrar sin documentación | Prompt §0.4 |
+| D-015 | 2026-11-26 | Auditoría con **hash encadenado por clínica en un trigger**, con lock transaccional por clínica | Sellado asíncrono | Detecta alteraciones (§5). La serialización por clínica es aceptable para clínicas de 1 a 6 profesionales; se pasa a sellado asíncrono si hace falta |
+| D-016 | 2026-11-26 | Borrar una clínica es `RESTRICT` | `CASCADE` | Una sola sentencia no puede borrar su historia; el cierre se hace por procedimiento, después de exportar |
+| D-017 | 2026-11-26 | Odontograma y periodontograma en **JSONB versionado** | Filas por diente y cara | Coincide con el prompt §7.4; se lee completo y se valida con zod |
+| D-022 | 2026-11-26 | IVA como campo por tratamiento, hoy en 0 % para servicios de salud **[confirmar con contador]** | IVA fijo | La normativa puede cambiar |
+| D-023 | 2026-11-26 | Acceso al portal del paciente **sin contraseña**: link mágico u OTP por WhatsApp o email | Contraseña | Coincide con el prompt §13 |
+| D-024 | 2026-11-26 | Zona `America/Guayaquil` validada al arrancar; `sites.timezone` para el futuro | Zona libre | Prompt §2 |
+| D-025 | 2026-11-26 | Agenda (Fase 1): **EXCLUDE gist** por proveedor y por sillón, y advisory lock contra bloqueos de horario | Validar solo en la app | Dos reservas simultáneas: gana solo una (§8.2.2). Ya probado en el prototipo |
+| D-026 | 2026-11-26 | Imágenes fijadas: `postgres:18.0`, `redis:8.2.11-alpine`, `rustfs/rustfs:1.0.5`, `axllent/mailpit:v1.27.10` | `latest` | Reproducibilidad |
+| D-028 | 2026-11-26 | **Deuna integrado de verdad** a través de la plataforma DEUNA (`api.deuna.io`): orden, widget, webhook firmado `X-Signature` y consulta de estado | Payvalida (tercero); solo conciliación manual | Pedido de New Era. Es la vía documentada con confirmación firmada. Faltan credenciales de sandbox y 3 detalles por confirmar ([DEUNA.md](integraciones/DEUNA.md)) |
+| D-029 | 2026-11-26 | AWS en **São Paulo (`sa-east-1`)** | Colombia | Pedido de New Era (Brasil o Colombia). AWS no tiene región completa en Colombia. **[confirmar LOPDP con abogado]** |
+| D-030 | 2026-11-26 | **WhatsApp aún no implementado**: `WHATSAPP_PROVIDER` solo acepta `simulator` | BSP o Cloud API ya | Pedido de New Era. Las reglas (plantillas aprobadas, opt-out, costo) se aplican igual sobre el simulador |
+| D-031 | 2026-11-26 | **Tarjeta y link de pago simulados** | Payphone o Kushki ya | Pedido de New Era. El cobro real disponible es Deuna |
+| D-032 | 2026-11-26 | Identificadores técnicos neutrales: `@dental/*`, `dental_*`, `prototipo` y citas del prototipo con prefijo `CT-` | Nombres de marca | El código no lleva la marca de ninguna clínica |
+| D-033 | 2026-11-27 | **Frontend en React + Vite** (`apps/web`, `apps/patient`). El prototipo Next.js se mueve a `apps/prototype` y sigue funcionando hasta que la Fase 1 lo reemplace | Conservar Next.js (D-002) | El prompt v2 lo pide y New Era lo confirmó |
+| D-034 | 2026-11-27 | **pnpm 12 + Turborepo 2**, con `packageManager` fijado y builds nativos permitidos por lista (`allowBuilds`) | npm workspaces (D-004) | Prompt §3.2. La lista explícita reduce el riesgo de *supply chain* |
+| D-035 | 2026-11-27 | **Vitest** en todo el monorepo, también en la API (con `unplugin-swc` para los decoradores) | Jest | NestJS 12 se publica solo como ESM, y Jest solo hace `require(esm)` desde Node 24.9 (aquí usamos Node 22). El prompt admite Jest o Vitest |
+| D-036 | 2026-11-27 | El esquema de la Fase 0 cubre **§7.1, §7.2 y las tablas transversales**; el resto se agrega por fase | Crear las 60 tablas ya | No fijar diseños antes de construir cada módulo. Las tablas del esquema v1 se descartaron; están en el respaldo de `.local/` |
+| D-037 | 2026-11-27 | **Un rol por membresía** + `permissions_override` (JSON con `grant` y `revoke`) | Lista de roles por membresía | Coincide con el prompt §7.1 y §6 |
+| D-038 | 2026-11-27 | Access token **en memoria**; refresh en cookie `httpOnly; SameSite=Strict; Path=/api/v1/auth`. **El rol y el estado se releen de la membresía en cada petición** | Rol solo en el JWT | Revocar un acceso tiene efecto inmediato, sin esperar los 15 min del token |
+| D-039 | 2026-11-27 | Cuando el 2FA del Dueño es obligatorio (`OWNER_2FA_REQUIRED=true`), su sesión **solo permite el enrolamiento** hasta activarlo (`MFA_ENROLLMENT_REQUIRED`) | Bloquear el login | Lo hace obligatorio (§4) sin dejarlo fuera del sistema. Hoy está apagado (D-053) |
+| D-040 | 2026-11-27 | RUC de sociedades: módulo 11 estricto por defecto; la validación del paciente acepta un verificador que no cumple y lo informa (`checksumVerified: false`) | Siempre estricto | El SRI ha emitido RUC de sociedades que no cumplen el módulo 11. **[confirmar con contador/SRI]** |
+| D-041 | 2026-11-27 | **La marca New Era aparece solo en el login y en "Acerca de"** (`VENDOR` en `@dental/shared`, `VendorMark` en `@dental/ui`). El resto usa la marca de cada clínica | Sin marca en ningún lado (D-027); marca configurable | Prompt v2 §14, confirmado por New Era. Reemplaza a D-027 |
+| D-042 | 2026-11-27 | El worker reutiliza `DatabaseModule` y `OutboxStore` de la API a través de los `exports` del paquete; reclama eventos con funciones `SECURITY DEFINER` | Paquete `packages/db`; rol `BYPASSRLS` para el worker | Sin duplicar código ni dar un acceso general por encima de RLS. Si crecen los consumidores, se extrae `packages/db` |
+| D-043 | 2026-11-27 | El framework de `apps/site` (Next.js parcheado o Astro) se decide al empezar la Fase 1 | Decidirlo ahora | El sitio se construye en la Fase 1 (§8.2.1) |
+| D-044 | 2026-11-27 | **Mailpit** en lugar de MailHog | MailHog (prompt §3.2) | MailHog no tiene mantenimiento |
+| D-045 | 2026-11-27 | PWA: manifiesto ya en la Fase 0; *service worker* (Workbox) en la Fase 1 y modo sin conexión en la Fase 4 | `vite-plugin-pwa` ya | Evita cachear un panel que todavía cambia todos los días |
+| D-046 | 2026-11-27 | El alcance `ASSIGNED` del especialista **no muestra pacientes** hasta que existan asignaciones (fases, citas, interconsultas) | Mostrar todos | Falla cerrada (regla 23.3) |
+| D-047 | 2026-11-27 | Observabilidad de la Fase 0: logger de Nest y `requestId` por petición; **pino, OpenTelemetry y Sentry** en la Fase 1 | Todo ahora | Se agregan junto con los primeros flujos que conviene medir |
+| D-048 | 2026-11-27 | Pruebas de integración contra el **PostgreSQL real** de `docker-compose` (local) y un *service container* (CI) | Testcontainers (prompt §4) | El mismo efecto (Postgres 18 real, no mocks) con menos dependencias. Se puede cambiar sin tocar las pruebas |
+| D-049 | 2026-11-27 | Auditoría de dependencias en CI a nivel **alto**. Hoy hay 1 hallazgo moderado (`minimatch`, dentro de typescript-eslint, solo herramientas de lint) | Bloquear también los moderados | No llega a producción; se revisa en cada actualización de typescript-eslint |
+| D-050 | 2026-11-27 | Prototipo: Next.js 16.4.2 → **16.4.6** | Mantener 16.4.2 | 16.4.2 tenía una vulnerabilidad conocida y el build se detenía |
+| D-051 | 2026-11-27 | Mensajes de validación en **español** (`z.config(z.locales.es())` en `@dental/shared`) | Traducirlos a mano | Coherencia en la API y los formularios |
+| D-053 | 2026-11-27 | **2FA no obligatorio por ahora**: `OWNER_2FA_REQUIRED=false` por defecto. El 2FA sigue disponible como opción en Seguridad; quien lo active debe ingresar el código | Mantenerlo obligatorio (prompt §4) | Pedido de New Era para la etapa actual. Para exigirlo basta cambiar la variable a `true`; las pruebas cubren ambos modos. **[revisar antes de usar datos reales]** |
+| D-052 | 2026-11-27 | Sin índice `text_pattern_ops` sobre `id_number`; se usa el índice único `(clinic_id, id_type, id_number)` y trigram para el nombre | Mantenerlo (Prisma no lo modela y genera deriva) | El volumen por clínica es pequeño y CI exige cero deriva |
+
+## Evolución de la demo — 27 de noviembre de 2026
+
+| ID | Decisión de alcance | Motivo y límite |
+|---|---|---|
+| D-054 | Registros operativos de demo en `practice_records`, con payloads tipados, FK por clínica, RLS, versiones y auditoría | Permite demostrar los flujos solicitados. Antes de escalar, separar agenda, presupuestos y nómina en tablas de dominio e índices específicos. Los importes del payload son centavos enteros; D-010 sigue siendo el criterio para las tablas financieras definitivas. |
+| D-055 | Agenda de demo con estados `PENDING`, `CONFIRMED`, `ARRIVED`, `COMPLETED`, `NO_SHOW`, `CANCELLED` y bloqueo transaccional por clínica | Flujo reducido e independiente del prototipo. La integración definitiva debe mapearlo a `APPOINTMENT_STATUSES` y `APPOINTMENT_TRANSITIONS` de dominio, incorporar el paso de sillón y la exclusión GIST de D-025. |
+| D-056 | Presupuestos de demo con `PRESENTED` como presentación registrada manualmente | No afirma envío o apertura del documento. Al conectar canales se mapeará al catálogo de estados de presupuesto del dominio. |
+| D-057 | Resumen operativo con adaptador Anthropic opcional, apagado hasta configurar credenciales y modelo | Solo contadores agregados, sin diagnósticos, nombres ni acciones automáticas. El seguimiento por reglas no depende del LLM. Complementa D-012. |
+
+## Reemplazadas
+
+| ID | Fecha | Decisión original | Reemplazada por |
+|---|---|---|---|
+| D-001 | 2026-11-26 | Evolucionar el prototipo como base del sistema | D-033 (el prototipo queda en `apps/prototype` solo hasta la Fase 1) |
+| D-002 | 2026-11-26 | Panel en Next.js | D-033 |
+| D-004 | 2026-11-26 | npm workspaces | D-034 |
+| D-013 | 2026-11-26 | TypeScript 6 solo en la API | Todo el código nuevo usa TypeScript 6.0.3 (typescript-eslint exige < 6.1); el prototipo conserva 7.0.2 |
+| D-014 | 2026-11-26 | SWC + Jest | D-035 (el build sigue con SWC) |
+| D-018 | 2026-11-26 | Materiales del catálogo hasta la Fase 3 | Prompt v2 §7.5: `treatments.materials` (JSONB) en la Fase 1; el consumo de inventario en la Fase 3 |
+| D-019 | 2026-11-26 | Planes, fases y tareas en el esquema de la Fase 1 | D-036 (cada tabla en su fase, con el modelo v2) |
+| D-020 | 2026-11-26 | `apps/patient` en Next.js | D-033 |
+| D-021 | 2026-11-26 | Estados de cita `IN_ROOM`/`ATTENDED` | Prompt v2 §8.1.1: `SCHEDULED → CONFIRMED → CHECKED_IN → IN_CHAIR → COMPLETED` / `NO_SHOW` / `CANCELLED` (`@dental/domain`) |
+| D-027 | 2026-11-26 | Sistema sin marca en ningún lado | D-041 |
+
+## Referencias normativas por verificar antes de implementar
+
+- **SRI, facturación electrónica** (Fase 3): ficha técnica vigente de comprobantes electrónicos, esquema offline o transmisión inmediata, e información adicional obligatoria (RUC del proveedor del sistema de facturación). Se registrará aquí con el enlace y la fecha de consulta.
+- **LOPDP** (Ecuador): transferencia internacional (región Brasil), contrato de encargo y plazos de retención. Ver [legal/](legal/).
+- **WhatsApp Business**: precios por categoría y país vigentes, que se cargan en `pricing_config` y nunca en el código.

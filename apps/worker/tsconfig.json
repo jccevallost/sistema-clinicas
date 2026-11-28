@@ -1,0 +1,20 @@
+{
+  "extends": "@dental/config/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "strictPropertyInitialization": false,
+    "isolatedModules": false,
+    "outDir": "dist",
+    "rootDir": "..",
+    "types": ["node"],
+    "paths": {
+      "@dental/api/database": ["../api/src/common/database/index.ts"],
+      "@dental/api/outbox": ["../api/src/common/outbox/index.ts"],
+      "@dental/api/config": ["../api/src/common/config/env.ts"]
+    }
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@dental/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Procesos en segundo plano (NestJS standalone): relay del outbox a BullMQ, consumidores de colas y tareas programadas.",
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@dental/api": "workspace:*",
+    "@dental/domain": "workspace:*",
+    "@nestjs/bullmq": "12.0.1",
+    "@nestjs/common": "12.4.2",
+    "@nestjs/config": "12.1.1",
+    "@nestjs/core": "12.4.2",
+    "bullmq": "6.7.5",
+    "ioredis": "6.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@dental/config": "workspace:*",
+    "@nestjs/cli": "12.0.12",
+    "@swc/cli": "0.8.2",
+    "@swc/core": "1.16.22",
+    "@types/node": "26.6.5",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  }
+}

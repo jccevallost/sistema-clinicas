@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+# Dependencias con scripts de instalación permitidos (binarios nativos y motores de Prisma).
+allowBuilds:
+  '@parcel/watcher': true
+  '@prisma/engines': true
+  '@scarf/scarf': false
+  '@swc/core': true
+  esbuild: true
+  msgpackr-extract: true
+  prisma: true
