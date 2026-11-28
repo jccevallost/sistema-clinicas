@@ -87,6 +87,9 @@ afterAll(async () => {
   for (const table of [
     'outbox_events',
     'clinic_operations',
+    'appointments',
+    'quotes',
+    'leaves',
     'practice_records',
     'patients',
     'sites',

@@ -42,7 +42,7 @@ export class PatientsController {
     const ctx = currentTenant();
     const grant = effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride);
     if (grant?.scope !== 'ASSIGNED') return {};
-    const rows = await tx.practiceRecord.findMany({
+    const rows = await tx.practiceTimeline.findMany({
       where: {
         memberId: ctx.membershipId,
         kind: { in: ['APPOINTMENT', 'REFERRAL'] },

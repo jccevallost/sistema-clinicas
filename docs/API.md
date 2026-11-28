@@ -1,5 +1,7 @@
 # API
 
+La agenda conserva las rutas de operación clínica y devuelve los estados de `@dental/domain`. La llegada pasa a `CHECKED_IN`, el inicio de atención a `IN_CHAIR` y el cierre a `COMPLETED`. El portal y la cola offline reservan con el mismo servicio. Un cruce de profesional o sillón devuelve HTTP 409. El servidor admite los valores históricos `PENDING` y `ARRIVED` al leer solicitudes antiguas. En presupuestos `PRESENTED` se interpreta como `SENT` (presentación registrada).
+
 Referencia completa: [openapi.json](openapi.json). Se genera con `pnpm openapi` y CI verifica que esté al día. Con la API levantada, Swagger UI está en `http://127.0.0.1:3100/docs`.
 
 ## Convenciones

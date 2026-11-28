@@ -1,3 +1,4 @@
+import { writeRecord } from './modules/practice/application/write-record';
 /**
  * Seed de demostración. Idempotente. Corre con el rol dueño (provisión de clínicas).
  * Crea la clínica demo, su equipo con contraseñas aleatorias (en .local/, fuera de Git) y 5 pacientes
@@ -213,13 +214,14 @@ async function main() {
   }
 
   // Datos ficticios para recorrer los módulos nuevos. Nunca sobrescribe registros existentes.
-  if (!(await db.practiceRecord.count({ where: { clinicId: quito.id } }))) {
+  if (!(await db.practiceTimeline.count({ where: { clinicId: quito.id } }))) {
     const people = await db.patient.findMany({
       where: { clinicId: quito.id },
       orderBy: { firstName: 'asc' },
     });
     const doctors = await db.clinicMembership.findMany({
-      where: { clinicId: quito.id, role: { in: ['DENTIST', 'SPECIALIST', 'OWNER'] } },
+      where: { clinicId: quito.id, active: true, role: { in: ['DENTIST', 'SPECIALIST', 'OWNER'] } },
+      include: { assignments: { select: { siteId: true } } },
       orderBy: { createdAt: 'asc' },
     });
     const chairs = await db.chair.findMany({
@@ -236,9 +238,7 @@ async function main() {
         patientId: string | null = null,
         memberId: string | null = null,
       ) => {
-        const row = await tx.practiceRecord.create({
-          data: { clinicId: quito.id, kind, patientId, memberId, data },
-        });
+        const row = await writeRecord(tx, { clinicId: quito.id, kind, patientId, memberId, data });
         await audit.record(tx, {
           action: 'CREATE',
           entity: `practice.${kind}`,
@@ -250,12 +250,20 @@ async function main() {
         return row;
       };
       for (let i = 0; i < 7; i++) {
+        const chair = chairs[i % chairs.length]!;
+        const eligible = doctors.filter(
+          (doctor) =>
+            doctor.role === 'OWNER' || doctor.assignments.some((a) => a.siteId === chair.siteId),
+        );
         await put(
           'APPOINTMENT',
           {
-            startsAt: siteInstant(today, String(9 + i).padStart(2, '0') + ':00'),
+            startsAt: siteInstant(
+              i === 0 ? addDays(today, -1) : today,
+              String(9 + i).padStart(2, '0') + ':00',
+            ),
             minutes: i % 2 ? 45 : 30,
-            chairId: chairs[i % chairs.length]!.id,
+            chairId: chair.id,
             reason: [
               'Evaluación integral',
               'Control de ortodoncia',
@@ -266,12 +274,18 @@ async function main() {
               'Control preventivo',
             ][i],
             status:
-              i === 0 ? 'COMPLETED' : i === 1 ? 'ARRIVED' : i % 3 === 0 ? 'PENDING' : 'CONFIRMED',
+              i === 0
+                ? 'COMPLETED'
+                : i === 1
+                  ? 'CHECKED_IN'
+                  : i % 3 === 0
+                    ? 'SCHEDULED'
+                    : 'CONFIRMED',
             recallDays: 180,
             notes: 'Atención ficticia para demostrar el flujo.',
           },
           people[i % people.length]!.id,
-          doctors[i % doctors.length]!.id,
+          eligible[i % eligible.length]!.id,
         );
       }
       for (const [index, d] of doctors.entries())
@@ -458,26 +472,24 @@ async function main() {
         },
         select: { id: true },
       });
-      const quote = await tx.practiceRecord.create({
+      const quote = await writeRecord(tx, {
+        clinicId: quito.id,
+        patientId: demoPatient.id,
+        kind: 'QUOTE',
+        createdBy: demoDoctor.id,
         data: {
-          clinicId: quito.id,
-          patientId: demoPatient.id,
-          kind: 'QUOTE',
-          createdBy: demoDoctor.id,
-          data: {
-            facialAssessmentId: assessment.id,
-            title: 'Evaluación estética ilustrada · demo',
-            validUntil: addDays(localDay(), 30),
-            status: 'DRAFT',
-            lines: [
-              {
-                description: 'Evaluación estética y registro fotográfico',
-                quantity: 1,
-                unitCents: 4500,
-              },
-            ],
-            notes: 'Ejemplo ficticio para la presentación del software.',
-          },
+          facialAssessmentId: assessment.id,
+          title: 'Evaluación estética ilustrada · demo',
+          validUntil: addDays(localDay(), 30),
+          status: 'DRAFT',
+          lines: [
+            {
+              description: 'Evaluación estética y registro fotográfico',
+              quantity: 1,
+              unitCents: 4500,
+            },
+          ],
+          notes: 'Ejemplo ficticio para la presentación del software.',
         },
       });
       const audit = new AuditService();

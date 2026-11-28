@@ -12,9 +12,10 @@
 // =============================================================================
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "cjs"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "cjs"
+  previewFeatures = ["views"]
 }
 
 datasource db {
@@ -120,6 +121,9 @@ enum JobStatus {
 // -----------------------------------------------------------------------------
 
 model Clinic {
+  leaves            Leave[]
+  quotes            Quote[]
+  appointments      Appointment[]
   integrations      IntegrationSettings?
   engagementEntries EngagementEntry[]
   id                String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -162,6 +166,9 @@ model Clinic {
 }
 
 model Site {
+  leaves            Leave[]
+  quotes            Quote[]
+  appointments      Appointment[]
   timezone          String            @default("America/Guayaquil")
   assignments       MemberSite[]
   practiceRecords   PracticeRecord[]
@@ -297,21 +304,24 @@ model RefreshToken {
 }
 
 model ClinicMembership {
+  leaves              Leave[]
+  quotes              Quote[]
+  appointments        Appointment[]
   assignments         MemberSite[]
-  id                  String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  clinicId            String       @map("clinic_id") @db.Uuid
-  userId              String       @map("user_id") @db.Uuid
+  id                  String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId            String        @map("clinic_id") @db.Uuid
+  userId              String        @map("user_id") @db.Uuid
   role                Role
   /// {"grant":{"reports:financial":{"scope":"ALL"}},"revoke":["quote:discount"]} — ver @dental/domain
-  permissionsOverride Json?        @map("permissions_override")
+  permissionsOverride Json?         @map("permissions_override")
   specialty           String?
   color               String?
-  active              Boolean      @default(true)
-  lastUsedAt          DateTime?    @map("last_used_at") @db.Timestamptz(3)
-  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  createdBy           String?      @map("created_by") @db.Uuid
-  updatedBy           String?      @map("updated_by") @db.Uuid
+  active              Boolean       @default(true)
+  lastUsedAt          DateTime?     @map("last_used_at") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy           String?       @map("created_by") @db.Uuid
+  updatedBy           String?       @map("updated_by") @db.Uuid
 
   practiceRecords PracticeRecord[]
   clinic          Clinic           @relation(fields: [clinicId], references: [id])
@@ -324,20 +334,22 @@ model ClinicMembership {
 }
 
 model Chair {
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  clinicId  String   @map("clinic_id") @db.Uuid
-  siteId    String   @map("site_id") @db.Uuid
-  name      String
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  createdBy String?  @map("created_by") @db.Uuid
-  updatedBy String?  @map("updated_by") @db.Uuid
+  appointments Appointment[]
+  id           String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId     String        @map("clinic_id") @db.Uuid
+  siteId       String        @map("site_id") @db.Uuid
+  name         String
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy    String?       @map("created_by") @db.Uuid
+  updatedBy    String?       @map("updated_by") @db.Uuid
 
   clinic Clinic @relation(fields: [clinicId], references: [id])
   site   Site   @relation(fields: [clinicId, siteId], references: [clinicId, id])
 
   @@unique([clinicId, id])
+  @@unique([clinicId, siteId, id])
   @@map("chairs")
 }
 
@@ -346,6 +358,8 @@ model Chair {
 // -----------------------------------------------------------------------------
 
 model Patient {
+  quotes              Quote[]
+  appointments        Appointment[]
   id                  String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicId            String        @map("clinic_id") @db.Uuid
   idType              IdType        @map("id_type")
@@ -638,4 +652,148 @@ model IntegrationSettings {
   clinic    Clinic   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
 
   @@map("integration_settings")
+}
+
+enum AppointmentState {
+  SCHEDULED
+  CONFIRMED
+  CHECKED_IN
+  IN_CHAIR
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum QuoteState {
+  DRAFT
+  SENT
+  OPENED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum LeaveState {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+
+model Appointment {
+  id        String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String           @map("clinic_id") @db.Uuid
+  version   Int              @default(1)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?          @map("created_by") @db.Uuid
+  updatedBy String?          @map("updated_by") @db.Uuid
+  deletedAt DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  clinic    Clinic           @relation(fields: [clinicId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  siteId    String           @map("site_id") @db.Uuid
+  site      Site             @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  memberId  String           @map("member_id") @db.Uuid
+  member    ClinicMembership @relation(fields: [clinicId, memberId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  patientId String           @map("patient_id") @db.Uuid
+  patient   Patient          @relation(fields: [clinicId, patientId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  chairId   String           @map("chair_id") @db.Uuid
+  chair     Chair            @relation(fields: [clinicId, siteId, chairId], references: [clinicId, siteId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  startsAt   DateTime         @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime         @map("ends_at") @db.Timestamptz(3)
+  minutes    Int
+  status     AppointmentState
+  reason     String
+  recallDays Int              @default(0) @map("recall_days")
+  notes      String           @default("")
+
+  @@index([clinicId, siteId, startsAt])
+  @@index([clinicId, patientId, startsAt])
+  @@map("appointments")
+}
+
+model Quote {
+  id        String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String            @map("clinic_id") @db.Uuid
+  version   Int               @default(1)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?           @map("created_by") @db.Uuid
+  updatedBy String?           @map("updated_by") @db.Uuid
+  deletedAt DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  siteId    String?           @map("site_id") @db.Uuid
+  site      Site?             @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  patientId String            @map("patient_id") @db.Uuid
+  patient   Patient           @relation(fields: [clinicId, patientId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  memberId  String?           @map("member_id") @db.Uuid
+  member    ClinicMembership? @relation(fields: [clinicId, memberId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  title              String
+  status             QuoteState
+  validUntil         DateTime    @map("valid_until") @db.Date
+  notes              String      @default("")
+  facialAssessmentId String?     @map("facial_assessment_id") @db.Uuid
+  lines              QuoteLine[]
+
+  @@unique([clinicId, id])
+  @@index([clinicId, siteId, patientId])
+  @@map("quotes")
+}
+
+model Leave {
+  id        String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String           @map("clinic_id") @db.Uuid
+  version   Int              @default(1)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?          @map("created_by") @db.Uuid
+  updatedBy String?          @map("updated_by") @db.Uuid
+  deletedAt DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  clinic    Clinic           @relation(fields: [clinicId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  memberId  String           @map("member_id") @db.Uuid
+  member    ClinicMembership @relation(fields: [clinicId, memberId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+  siteId    String?          @map("site_id") @db.Uuid
+  site      Site?            @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  startsOn DateTime   @map("starts_on") @db.Date
+  endsOn   DateTime   @map("ends_on") @db.Date
+  status   LeaveState
+  notes    String     @default("")
+
+  @@index([clinicId, memberId, startsOn])
+  @@map("leaves")
+}
+
+model QuoteLine {
+  clinicId    String  @map("clinic_id") @db.Uuid
+  quoteId     String  @map("quote_id") @db.Uuid
+  position    Int
+  description String
+  tooth       Int?
+  quantity    Int
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+  quote       Quote   @relation(fields: [clinicId, quoteId], references: [clinicId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([quoteId, position])
+  @@index([clinicId, quoteId])
+  @@map("quote_lines")
+}
+
+// Read projection for the patient timeline and existing mixed-kind API responses.
+view PracticeTimeline {
+  id        String    @unique @db.Uuid
+  clinicId  String    @map("clinic_id") @db.Uuid
+  kind      String
+  siteId    String?   @map("site_id") @db.Uuid
+  patientId String?   @map("patient_id") @db.Uuid
+  memberId  String?   @map("member_id") @db.Uuid
+  data      Json
+  version   Int
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by") @db.Uuid
+  updatedBy String?   @map("updated_by") @db.Uuid
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@map("practice_timeline")
 }

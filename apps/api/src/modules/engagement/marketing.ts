@@ -145,11 +145,11 @@ export async function marketingReport(tx: Tx, from: string, to: string) {
         AND: [{ data: { path: ['day'], gte: from } }, { data: { path: ['day'], lte: to } }],
       },
     }),
-    tx.practiceRecord.findMany({
+    tx.practiceTimeline.findMany({
       where: { kind: 'APPOINTMENT', createdAt: { gte: start, lt: end }, deletedAt: null },
       select: { id: true, patientId: true, createdAt: true, data: true },
     }),
-    tx.practiceRecord.findMany({
+    tx.practiceTimeline.findMany({
       where: {
         kind: 'QUOTE',
         updatedAt: { gte: start, lt: end },

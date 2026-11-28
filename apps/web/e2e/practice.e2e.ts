@@ -167,6 +167,11 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('button', { name: 'Registrar llegada' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Abrir cita de Elena Mendoza' }).click();
+  await page.getByRole('button', { name: 'Pasar a sillón' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Abrir cita de Elena Mendoza' }).click();
+  await expect(page.getByRole('dialog')).toContainText('En sillón');
+  await page.screenshot({ path: ROOT + '/.local/recorrido/agenda-en-sillon.png' });
   await page.getByRole('button', { name: 'Completar atención' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/asistente');

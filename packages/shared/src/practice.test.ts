@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysInclusive, localDay, payrollTotals, quoteTotal, Tooth } from './practice.js';
+import {
+  AppointmentData,
+  QuoteData,
+  addDays,
+  daysInclusive,
+  localDay,
+  payrollTotals,
+  quoteTotal,
+  Tooth,
+} from './practice.js';
 describe('contratos de operación clínica', () => {
   it('acepta piezas permanentes y temporales FDI y rechaza piezas imposibles', () => {
     for (const n of [11, 18, 21, 28, 31, 38, 41, 48, 51, 55, 61, 65, 71, 75, 81, 85])
@@ -25,4 +34,12 @@ describe('contratos de operación clínica', () => {
     expect(addDays('2026-11-27', 7)).toBe('2026-12-04');
     expect(daysInclusive('2026-11-30', '2026-12-02')).toBe(3);
   });
+});
+
+it('normaliza los estados históricos y conserva las nuevas etapas clínicas', () => {
+  expect(AppointmentData.shape.status.parse('PENDING')).toBe('SCHEDULED');
+  expect(AppointmentData.shape.status.parse('ARRIVED')).toBe('CHECKED_IN');
+  expect(AppointmentData.shape.status.parse('IN_CHAIR')).toBe('IN_CHAIR');
+  expect(QuoteData.shape.status.parse('PRESENTED')).toBe('SENT');
+  expect(QuoteData.shape.status.parse('OPENED')).toBe('OPENED');
 });

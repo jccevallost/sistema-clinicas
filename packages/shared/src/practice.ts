@@ -1,3 +1,4 @@
+import { APPOINTMENT_STATUSES, QUOTE_STATUSES } from '@dental/domain';
 import { z } from 'zod';
 
 export const RECORD_KINDS = [
@@ -41,7 +42,10 @@ export const AppointmentData = z.object({
   minutes: z.number().int().min(15).max(240),
   chairId: z.uuid(),
   reason: text,
-  status: z.enum(['PENDING', 'CONFIRMED', 'ARRIVED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']),
+  status: z.preprocess(
+    (v) => (v === 'PENDING' ? 'SCHEDULED' : v === 'ARRIVED' ? 'CHECKED_IN' : v),
+    z.enum(APPOINTMENT_STATUSES),
+  ),
   recallDays: z.number().int().min(0).max(730).default(0),
   notes: z.string().max(1000).default(''),
 });
@@ -86,7 +90,7 @@ export const QuoteData = z.object({
   facialAssessmentId: z.uuid().optional(),
   title: text,
   validUntil: z.iso.date(),
-  status: z.enum(['DRAFT', 'PRESENTED', 'ACCEPTED', 'REJECTED']),
+  status: z.preprocess((v) => (v === 'PRESENTED' ? 'SENT' : v), z.enum(QUOTE_STATUSES)),
   lines: z
     .array(
       z.object({

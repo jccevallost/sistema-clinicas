@@ -16,7 +16,8 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { RequirePermission } from '../identity/decorators';
 import { createPatient } from '../patients/create-patient';
-import { checkPracticeAppointment } from '../practice/appointment-check';
+import { writeRecord } from '../practice/application/write-record';
+import { BookingService } from '../scheduling/booking.service';
 
 function grant(permission: Permission) {
   const ctx = currentTenant();
@@ -36,13 +37,20 @@ async function checkPatient(tx: Tx, id: string, clinical = false) {
       deletedAt: null,
       ...(assigned
         ? {
-            practiceRecords: {
-              some: {
-                deletedAt: null,
-                memberId: currentTenant().membershipId,
-                kind: { in: ['REFERRAL', 'APPOINTMENT'] },
+            OR: [
+              {
+                practiceRecords: {
+                  some: {
+                    deletedAt: null,
+                    kind: 'REFERRAL',
+                    memberId: currentTenant().membershipId,
+                  },
+                },
               },
-            },
+              {
+                appointments: { some: { deletedAt: null, memberId: currentTenant().membershipId } },
+              },
+            ],
           }
         : {}),
     },
@@ -130,7 +138,7 @@ export class QuickConsultController {
           })
         : [];
       const notes = clinical
-        ? await tx.practiceRecord.findMany({
+        ? await tx.practiceTimeline.findMany({
             where: { kind: 'NOTE', patientId: id, deletedAt: null },
             select: { id: true, data: true, createdAt: true },
             orderBy: { createdAt: 'desc' },
@@ -170,14 +178,27 @@ export class QuickConsultController {
     const key = 'quick:' + body.operationId;
     const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
     return this.prisma.tenant(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'practice:' + ctx.clinicId}, 0))`;
+      await BookingService.lock(tx, ctx.clinicId);
       const prior = await tx.idempotencyKey.findUnique({
         where: {
           clinicId_actorUserId_key: { clinicId: ctx.clinicId, actorUserId: ctx.userId, key },
         },
       });
       if (prior) {
-        if (prior.requestHash !== requestHash)
+        const legacyHash = body.appointment
+          ? createHash('sha256')
+              .update(
+                JSON.stringify({
+                  ...body,
+                  appointment: {
+                    ...body.appointment,
+                    data: { ...body.appointment.data, status: 'PENDING' },
+                  },
+                }),
+              )
+              .digest('hex')
+          : undefined;
+        if (prior.requestHash !== requestHash && prior.requestHash !== legacyHash)
           throw new AppError(
             409,
             'IDEMPOTENCY_CONFLICT',
@@ -192,16 +213,13 @@ export class QuickConsultController {
           : await checkPatient(tx, body.patient.id, !!body.note);
       const receipt: QuickConsultReceipt = { patientId: patient.id };
       const save = async (kind: string, data: object, memberId: string | null) => {
-        const row = await tx.practiceRecord.create({
-          data: {
-            clinicId: ctx.clinicId,
-            kind,
-            data,
-            memberId,
-            patientId: patient.id,
-            createdBy: ctx.userId,
-          },
-          select: { id: true },
+        const row = await writeRecord(tx, {
+          clinicId: ctx.clinicId,
+          kind,
+          data,
+          memberId,
+          patientId: patient.id,
+          createdBy: ctx.userId,
         });
         await this.audit.record(tx, {
           action: 'CREATE',
@@ -243,7 +261,6 @@ export class QuickConsultController {
             'APPOINTMENT_EXPIRED',
             'El horario elegido ya pasó. Seleccione uno nuevo.',
           );
-        await checkPracticeAppointment(tx, data, memberId);
         receipt.appointmentId = await save('APPOINTMENT', data, memberId);
       }
       await tx.idempotencyKey.create({

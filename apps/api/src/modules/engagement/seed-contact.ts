@@ -1,3 +1,4 @@
+import { writeRecord } from '../practice/application/write-record';
 import { siteInstant, addDays, localDay } from '@dental/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
@@ -9,11 +10,18 @@ export async function seedContact(db: PrismaClient, clinicId: string) {
   await db.$transaction(async (tx) => {
     const seedKey = { clinicId, kind: 'DEMO', key: 'contact-v1' };
     if (await tx.engagementEntry.findUnique({ where: { clinicId_kind_key: seedKey } })) return;
-    const chair = await tx.chair.findFirst({ where: { clinicId, active: true } }),
-      doctor = await tx.clinicMembership.findFirst({
-        where: { clinicId, role: 'DENTIST', active: true },
-      });
-    if (!chair || !doctor) return;
+    const doctor = await tx.clinicMembership.findFirst({
+      where: { clinicId, role: 'DENTIST', active: true },
+    });
+    if (!doctor) return;
+    const chair = await tx.chair.findFirst({
+      where: {
+        clinicId,
+        active: true,
+        site: { assignments: { some: { membershipId: doctor.id } } },
+      },
+    });
+    if (!chair) return;
     await tx.$executeRaw`SELECT set_config('app.site_scope',${chair.siteId},true)`;
     const hoursKey = { clinicId, kind: 'HOURS', key: doctor.id + ':' + chair.siteId };
     await tx.engagementEntry.upsert({
@@ -50,21 +58,19 @@ export async function seedContact(db: PrismaClient, clinicId: string) {
         whatsappOptIn: false,
       },
     });
-    const visit = await tx.practiceRecord.create({
+    const visit = await writeRecord(tx, {
+      clinicId,
+      kind: 'APPOINTMENT',
+      memberId: doctor.id,
+      patientId: patient.id,
       data: {
-        clinicId,
-        kind: 'APPOINTMENT',
-        memberId: doctor.id,
-        patientId: patient.id,
-        data: {
-          startsAt: siteInstant(past, '10:00', clinic.timezone),
-          minutes: 30,
-          reason: 'Profilaxis',
-          notes: 'Ejemplo ficticio',
-          status: 'COMPLETED',
-          chairId: chair.id,
-          recallDays: 0,
-        },
+        startsAt: siteInstant(past, '10:00', clinic.timezone),
+        minutes: 30,
+        reason: 'Profilaxis',
+        notes: 'Ejemplo ficticio',
+        status: 'COMPLETED',
+        chairId: chair.id,
+        recallDays: 0,
       },
     });
     await new AuditService().record(tx, {

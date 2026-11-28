@@ -203,7 +203,9 @@ export function MyDay() {
           )}
           <div className="day-summary">
             <div>
-              <strong>{rows.filter((a) => a.data.status === 'ARRIVED').length}</strong>
+              <strong>
+                {rows.filter((a) => ['CHECKED_IN', 'IN_CHAIR'].includes(a.data.status)).length}
+              </strong>
               <small>En clínica</small>
             </div>
             <div>
@@ -211,7 +213,7 @@ export function MyDay() {
               <small>Atenciones completadas</small>
             </div>
             <div>
-              <strong>{rows.filter((a) => a.data.status === 'PENDING').length}</strong>
+              <strong>{rows.filter((a) => a.data.status === 'SCHEDULED').length}</strong>
               <small>Por confirmar</small>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { writeRecord } from '../practice/application/write-record';
 import { randomUUID } from 'node:crypto';
 import { siteInstant, addDays, localDay } from '@dental/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
@@ -9,10 +10,17 @@ export async function seedDemoFunnel(db: PrismaClient, clinicId: string) {
     const key = { clinicId, kind: 'DEMO', key: 'marketing-and-invoices-v1' };
     if (await tx.engagementEntry.findUnique({ where: { clinicId_kind_key: key } })) return;
     const doctor = await tx.clinicMembership.findFirst({
-        where: { clinicId, role: 'DENTIST', active: true },
-      }),
-      chair = await tx.chair.findFirst({ where: { clinicId, active: true } });
-    if (!doctor || !chair) return;
+      where: { clinicId, role: 'DENTIST', active: true },
+    });
+    if (!doctor) return;
+    const chair = await tx.chair.findFirst({
+      where: {
+        clinicId,
+        active: true,
+        site: { assignments: { some: { membershipId: doctor.id } } },
+      },
+    });
+    if (!chair) return;
     await tx.$executeRaw`SELECT set_config('app.site_scope',${chair.siteId},true)`;
     const now = localDay(),
       previous = addDays(now.slice(0, 7) + '-01', -1);
@@ -54,26 +62,24 @@ export async function seedDemoFunnel(db: PrismaClient, clinicId: string) {
       },
       'seed-demo',
     );
-    for (const status of ['ACCEPTED', 'PRESENTED']) {
-      const row = await tx.practiceRecord.create({
+    for (const status of ['ACCEPTED', 'SENT']) {
+      const row = await writeRecord(tx, {
+        clinicId,
+        patientId: p.id,
+        kind: 'QUOTE',
+        createdBy: doctor.userId,
         data: {
-          clinicId,
-          patientId: p.id,
-          kind: 'QUOTE',
-          createdBy: doctor.userId,
-          data: {
-            title: 'Implantes · demostración',
-            validUntil: addDays(now, 30),
-            status,
-            lines: [
-              {
-                description: 'Implantes',
-                quantity: 1,
-                unitCents: status === 'ACCEPTED' ? 320000 : 80000,
-              },
-            ],
-            notes: 'Registro ficticio de demostración',
-          },
+          title: 'Implantes · demostración',
+          validUntil: addDays(now, 30),
+          status,
+          lines: [
+            {
+              description: 'Implantes',
+              quantity: 1,
+              unitCents: status === 'ACCEPTED' ? 320000 : 80000,
+            },
+          ],
+          notes: 'Registro ficticio de demostración',
         },
       });
       await audit.record(tx, {
@@ -85,22 +91,20 @@ export async function seedDemoFunnel(db: PrismaClient, clinicId: string) {
         diff: { source: 'seed-demo' },
       });
     }
-    const row = await tx.practiceRecord.create({
+    const row = await writeRecord(tx, {
+      clinicId,
+      patientId: p.id,
+      memberId: doctor.id,
+      kind: 'APPOINTMENT',
+      createdBy: doctor.userId,
       data: {
-        clinicId,
-        patientId: p.id,
-        memberId: doctor.id,
-        kind: 'APPOINTMENT',
-        createdBy: doctor.userId,
-        data: {
-          reason: 'Evaluación de implantes',
-          startsAt: siteInstant(addDays(now, 7), '08:00'),
-          minutes: 15,
-          chairId: chair.id,
-          status: 'PENDING',
-          recallDays: 0,
-          notes: 'Reserva ficticia para la demostración de atribución',
-        },
+        reason: 'Evaluación de implantes',
+        startsAt: siteInstant(addDays(now, 7), '08:00'),
+        minutes: 15,
+        chairId: chair.id,
+        status: 'PENDING',
+        recallDays: 0,
+        notes: 'Reserva ficticia para la demostración de atribución',
       },
     });
     await audit.record(tx, {

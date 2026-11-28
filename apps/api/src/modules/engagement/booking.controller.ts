@@ -1,3 +1,4 @@
+import { BookingService } from '../scheduling/booking.service';
 import { visibleDoctors } from '../../common/tenancy/site-access';
 import { StoragePort } from '../files/local-storage';
 import { PortalPhone, mobile } from './application/portal-phone';
@@ -36,15 +37,7 @@ import { ApiZodBody } from '../../common/http/zod';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { Public, RequirePermission } from '../identity/decorators';
 import { AdTags, recordTouch, attachTouch, campaign } from './marketing';
-import {
-  activeClinic,
-  available,
-  Hours,
-  lockSchedule,
-  publicContext,
-  readBooking,
-  managementToken,
-} from './booking';
+import { activeClinic, Hours, publicContext, readBooking, managementToken } from './booking';
 
 const SlotChoice = z.object({ memberId: z.uuid(), startsAt: z.iso.datetime({ offset: true }) });
 const RequestCode = z.object({ phone: mobile, siteId: z.uuid().optional() });
@@ -77,7 +70,7 @@ function checkDoctorScope(memberId: string, permission: 'schedule:write' | 'sche
     throw new AppError(403, 'FORBIDDEN', 'Solo puede gestionar su propia disponibilidad.');
 }
 export async function publicAppointment(tx: Tx, id: string) {
-  const row = await tx.practiceRecord.findFirst({
+  const row = await tx.practiceTimeline.findFirst({
     where: { id, kind: 'APPOINTMENT', deletedAt: null },
   });
   if (!row || !row.memberId || !row.patientId)
@@ -130,7 +123,7 @@ export class BookingController {
     const data = Hours.parse(body),
       ctx = currentTenant();
     return this.db.tenant(async (tx) => {
-      await lockSchedule(tx, ctx.clinicId);
+      await BookingService.lock(tx, ctx.clinicId);
       if (
         !(await tx.clinicMembership.findFirst({
           where: {
@@ -178,7 +171,7 @@ export class BookingController {
       checkDoctorScope(row.memberId, 'schedule:write');
       const options = [];
       for (let i = 0; i < 7 && options.length < 5; i++) {
-        const slots = await available(tx, ctx.clinicId, addDays(day, i), {
+        const slots = await BookingService.available(tx, ctx.clinicId, addDays(day, i), {
           memberId: row.memberId,
           minutes: row.data.minutes,
           excludeId: id,
@@ -202,7 +195,7 @@ export class BookingController {
       const row = await publicAppointment(tx, id);
       checkDoctorScope(row.memberId, 'schedule:write');
       if (
-        !['PENDING', 'CONFIRMED'].includes(row.data.status) ||
+        !['SCHEDULED', 'CONFIRMED'].includes(row.data.status) ||
         Date.parse(row.data.startsAt) <= Date.now()
       )
         throw closed();
@@ -230,7 +223,7 @@ export class BookingController {
           (!!this.config.get('CLINIC_WHATSAPP_TO') ||
             !!(await tx.site.count({ where: { status: 'ACTIVE', phoneE164: { not: null } } }))) &&
           !!this.config.get('MANYCHAT_BRIDGE_SECRET'),
-        slots: await available(tx, clinicId, date),
+        slots: await BookingService.available(tx, clinicId, date),
       };
     }, publicContext(clinicId));
   }
@@ -319,7 +312,7 @@ export class BookingController {
     const dto = Booking.parse(body);
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
-      await lockSchedule(tx, clinicId);
+      await BookingService.lock(tx, clinicId);
       await this.portalPhone.claim(tx, clinicId, dto);
       const key = { clinicId, kind: 'BOOK_REQUEST', key: dto.requestId };
       const fingerprint = createHash('sha256').update(JSON.stringify(dto)).digest('hex');
@@ -330,7 +323,7 @@ export class BookingController {
           throw new AppError(409, 'REQUEST_CONFLICT', 'Inicie una nueva solicitud.');
         return { token: managementToken(this.secret, clinicId, data.id, data.startsAt) };
       }
-      const slots = await available(tx, clinicId, localDay(new Date(dto.startsAt)), {
+      const slots = await BookingService.available(tx, clinicId, localDay(new Date(dto.startsAt)), {
         memberId: dto.memberId,
         siteId: dto.siteId,
         at: dto.startsAt,
@@ -348,22 +341,12 @@ export class BookingController {
         chairId: slot.chairId,
         minutes: slot.minutes,
         reason: dto.reason,
-        status: 'PENDING',
+        status: 'SCHEDULED',
         notes: 'Reserva online',
         recallDays: 0,
       };
-      const duplicates = await tx.practiceRecord.findMany({
-        where: { kind: 'APPOINTMENT', patient: { phoneE164: dto.phone }, deletedAt: null },
-      });
       if (
-        duplicates.some((r) => {
-          const d = r.data as PracticeData['APPOINTMENT'];
-          return (
-            !['CANCELLED', 'NO_SHOW'].includes(d.status) &&
-            Date.parse(d.startsAt) < Date.parse(data.startsAt) + data.minutes * 60000 &&
-            Date.parse(data.startsAt) < Date.parse(d.startsAt) + d.minutes * 60000
-          );
-        })
+        await BookingService.patientBusy(tx, { phoneE164: dto.phone }, data.startsAt, data.minutes)
       )
         throw taken();
       if (dto.measure) {
@@ -379,8 +362,11 @@ export class BookingController {
           siteId: slot.siteId,
         });
       }
-      const row = await tx.practiceRecord.create({
-        data: { clinicId, kind: 'APPOINTMENT', memberId: slot.memberId, patientId, data },
+      const row = await BookingService.reserve(tx, {
+        clinicId,
+        memberId: slot.memberId,
+        patientId,
+        data,
       });
       await tx.engagementEntry.create({
         data: {
@@ -439,10 +425,10 @@ export class BookingController {
     const prepared = await this.storage.prepare(file.buffer, file.mimetype);
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
-      await lockSchedule(tx, clinicId);
+      await BookingService.lock(tx, clinicId);
       const row = await publicAppointment(tx, id);
       if (
-        !['PENDING', 'CONFIRMED'].includes(row.data.status) ||
+        !['SCHEDULED', 'CONFIRMED'].includes(row.data.status) ||
         Date.parse(row.data.startsAt) <= Date.now()
       )
         throw closed();
@@ -500,11 +486,11 @@ export class BookingController {
       id = readBooking(this.secret, dto.token, clinicId, 'appointment');
     return this.db.tenant(async (tx) => {
       await activeClinic(tx, clinicId);
-      await lockSchedule(tx, clinicId);
+      await BookingService.lock(tx, clinicId);
       const row = await publicAppointment(tx, id),
         d = row.data;
       const open =
-        ['PENDING', 'CONFIRMED'].includes(d.status) && Date.parse(d.startsAt) > Date.now();
+        ['SCHEDULED', 'CONFIRMED'].includes(d.status) && Date.parse(d.startsAt) > Date.now();
       const zone = (
         await tx.chair.findFirst({
           where: { id: d.chairId },
@@ -523,7 +509,7 @@ export class BookingController {
       if (!open) throw closed();
       if (dto.action === 'slots')
         return {
-          slots: await available(tx, clinicId, z.iso.date().parse(dto.date), {
+          slots: await BookingService.available(tx, clinicId, z.iso.date().parse(dto.date), {
             siteId: row.siteId ?? undefined,
             memberId: row.memberId,
             minutes: d.minutes,
@@ -538,7 +524,7 @@ export class BookingController {
         );
       if (dto.action === 'move') {
         const start = z.iso.datetime({ offset: true }).parse(dto.startsAt);
-        const choices = await available(tx, clinicId, localDay(new Date(start)), {
+        const choices = await BookingService.available(tx, clinicId, localDay(new Date(start)), {
           at: start,
           siteId: row.siteId ?? undefined,
           memberId: row.memberId,
@@ -547,32 +533,18 @@ export class BookingController {
         });
         const slot = choices.find((s) => Date.parse(s.startsAt) === Date.parse(start));
         if (!slot) throw taken();
-        const patientBookings = await tx.practiceRecord.findMany({
-          where: {
-            patientId: row.patientId,
-            kind: 'APPOINTMENT',
-            id: { not: id },
-            deletedAt: null,
-          },
-        });
-        if (
-          patientBookings.some((r) => {
-            const a = r.data as PracticeData['APPOINTMENT'];
-            return (
-              !['CANCELLED', 'NO_SHOW'].includes(a.status) &&
-              Date.parse(a.startsAt) < Date.parse(start) + d.minutes * 60000 &&
-              Date.parse(start) < Date.parse(a.startsAt) + a.minutes * 60000
-            );
-          })
-        )
+        if (await BookingService.patientBusy(tx, { id: row.patientId }, start, d.minutes, id))
           throw taken();
         d.startsAt = slot.startsAt;
         d.chairId = slot.chairId;
       }
       d.status = 'CONFIRMED';
-      await tx.practiceRecord.update({
-        where: { id },
-        data: { data: d, version: { increment: 1 } },
+      await BookingService.reserve(tx, {
+        clinicId,
+        memberId: row.memberId,
+        patientId: row.patientId,
+        data: d,
+        previous: row,
       });
       await this.audit.record(tx, {
         entity: 'practice.APPOINTMENT',

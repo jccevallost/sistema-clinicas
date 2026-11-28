@@ -2,7 +2,9 @@ import { visibleDoctors } from '../../common/tenancy/site-access';
 import { SmilePolicy } from './application/smile-policy';
 import { SmileCloud, SmileService } from './application/smile-service';
 import { SmileIntegrationsController } from './smile-integrations.controller';
-import { checkPracticeAppointment } from './appointment-check';
+import { BookingService } from '../scheduling/booking.service';
+import { writeRecord } from './application/write-record';
+import { APPOINTMENT_TRANSITIONS } from '@dental/domain';
 import { isDeepStrictEqual } from 'node:util';
 import {
   Body,
@@ -60,22 +62,22 @@ const PATIENT_KINDS: RecordKind[] = [
   'RECALL',
   'TRACE',
 ];
-const transitions: Partial<Record<RecordKind, Record<string, string[]>>> = {
-  APPOINTMENT: {
-    PENDING: ['CONFIRMED', 'ARRIVED', 'CANCELLED', 'NO_SHOW'],
-    CONFIRMED: ['ARRIVED', 'CANCELLED', 'NO_SHOW'],
-    ARRIVED: ['COMPLETED', 'CANCELLED'],
-    COMPLETED: [],
-    CANCELLED: [],
-    NO_SHOW: [],
-  },
+const transitions: Partial<Record<RecordKind, Record<string, readonly string[]>>> = {
+  APPOINTMENT: APPOINTMENT_TRANSITIONS,
   REFERRAL: {
     REQUESTED: ['ACCEPTED', 'CANCELLED'],
     ACCEPTED: ['COMPLETED', 'CANCELLED'],
     COMPLETED: [],
     CANCELLED: [],
   },
-  QUOTE: { DRAFT: ['PRESENTED'], PRESENTED: ['ACCEPTED', 'REJECTED'], ACCEPTED: [], REJECTED: [] },
+  QUOTE: {
+    DRAFT: ['SENT'],
+    SENT: ['OPENED', 'ACCEPTED', 'REJECTED', 'EXPIRED'],
+    OPENED: ['ACCEPTED', 'REJECTED', 'EXPIRED'],
+    ACCEPTED: [],
+    REJECTED: [],
+    EXPIRED: [],
+  },
   LEAVE: { REQUESTED: ['APPROVED', 'REJECTED'], APPROVED: [], REJECTED: [] },
   PAYROLL: { DRAFT: ['APPROVED'], APPROVED: [] },
   RECALL: { PENDING: ['SCHEDULED', 'DISMISSED'], SCHEDULED: [], DISMISSED: [] },
@@ -121,7 +123,7 @@ export class PracticeController {
     const assigned = grant?.scope === 'ASSIGNED';
     const assignment =
       !assigned ||
-      (await tx.practiceRecord.findFirst({
+      (await tx.practiceTimeline.findFirst({
         where: {
           patientId,
           memberId: ctx.membershipId,
@@ -148,7 +150,7 @@ export class PracticeController {
     const ctx = currentTenant();
     const grant = effectiveGrant(ctx.role, 'schedule:read', ctx.permissionsOverride);
     const summary = await this.prisma.tenant(async (tx) => {
-      const rows = await tx.practiceRecord.findMany({
+      const rows = await tx.practiceTimeline.findMany({
         where: {
           kind: { in: ['APPOINTMENT', 'RECALL'] },
           deletedAt: null,
@@ -168,7 +170,7 @@ export class PracticeController {
         .filter((r) => r.status === 'PENDING');
       return {
         citasHoy: appointments.length,
-        porConfirmar: appointments.filter((r) => r.status === 'PENDING').length,
+        porConfirmar: appointments.filter((r) => r.status === 'SCHEDULED').length,
         controlesPendientes: recalls.length,
         controlesVencidos: recalls.filter((r) => r.dueDate < day).length,
       };
@@ -211,7 +213,7 @@ export class PracticeController {
         where: { clinicId: currentTenant().clinicId, active: true },
         select: { id: true, user: { select: { fullName: true } } },
       });
-      const profiles = await tx.practiceRecord.findMany({
+      const profiles = await tx.practiceTimeline.findMany({
         where: { kind: 'STAFF', deletedAt: null },
       });
       await this.audit.record(tx, {
@@ -268,7 +270,7 @@ export class PracticeController {
         PATIENT_KINDS.includes(kind) &&
         (grant.scope === 'ASSIGNED' || demographicGrant?.scope === 'ASSIGNED');
       const assignments = assigned
-        ? await tx.practiceRecord.findMany({
+        ? await tx.practiceTimeline.findMany({
             where: {
               memberId: ctx.membershipId,
               kind: { in: ['APPOINTMENT', 'REFERRAL'] },
@@ -277,7 +279,7 @@ export class PracticeController {
             select: { patientId: true },
           })
         : [];
-      const rows = await tx.practiceRecord.findMany({
+      const rows = await tx.practiceTimeline.findMany({
         where: {
           kind,
           deletedAt: null,
@@ -325,7 +327,7 @@ export class PracticeController {
     const ctx = currentTenant();
     return this.prisma.tenant(async (tx) => {
       // Serialize checks and writes within a clinic, including overlapping appointments/leave.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${ctx.clinicId}`},0))`;
+      await BookingService.lock(tx, ctx.clinicId);
       if (
         !id &&
         ['DENTAL', 'TRACE', 'QUOTE', 'RECALL'].includes(kind) &&
@@ -338,7 +340,7 @@ export class PracticeController {
           'Seleccione la sucursal para registrar la atención.',
         );
       const previous = id
-        ? await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } })
+        ? await tx.practiceTimeline.findFirst({ where: { id, kind, deletedAt: null } })
         : null;
       if (id && !previous) throw new AppError(404, 'NOT_FOUND', 'Registro no encontrado.');
       if (previous && previous.version !== body.version)
@@ -376,7 +378,7 @@ export class PracticeController {
       )
         throw new AppError(400, 'DOCTOR_REQUIRED', 'Seleccione un profesional clínico.');
       const linkedRecall = body.recallId
-        ? await tx.practiceRecord.findFirst({
+        ? await tx.practiceTimeline.findFirst({
             where: {
               id: body.recallId,
               kind: 'RECALL',
@@ -416,13 +418,15 @@ export class PracticeController {
       if (
         !previous &&
         transitions[kind] &&
-        !['PENDING', 'REQUESTED', 'DRAFT'].includes(String(record.status))
+        (kind === 'APPOINTMENT'
+          ? record.status !== 'SCHEDULED'
+          : !['PENDING', 'REQUESTED', 'DRAFT'].includes(String(record.status)))
       )
         throw new AppError(400, 'INITIAL_STATE', 'Estado inicial inválido.');
       if (
         previous &&
         ((kind === 'PAYROLL' && old?.status === 'APPROVED') ||
-          (kind === 'QUOTE' && ['ACCEPTED', 'REJECTED'].includes(String(old?.status))) ||
+          (kind === 'QUOTE' && ['ACCEPTED', 'REJECTED', 'EXPIRED'].includes(String(old?.status))) ||
           (kind === 'APPOINTMENT' &&
             ['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(String(old?.status))) ||
           (kind === 'LEAVE' && old?.status !== 'REQUESTED'))
@@ -430,7 +434,7 @@ export class PracticeController {
         throw new AppError(409, 'LOCKED', 'El registro cerrado no admite modificaciones.');
       if (
         previous &&
-        ((kind === 'QUOTE' && old?.status === 'PRESENTED') ||
+        ((kind === 'QUOTE' && ['SENT', 'OPENED'].includes(String(old?.status))) ||
           (kind === 'PAYROLL' && record.status === 'APPROVED'))
       ) {
         const { status: _before, ...before } = old ?? {};
@@ -452,7 +456,7 @@ export class PracticeController {
           );
         if (
           clinical.scope === 'ASSIGNED' &&
-          !(await tx.practiceRecord.findFirst({
+          !(await tx.practiceTimeline.findFirst({
             where: {
               memberId: ctx.membershipId,
               patientId: body.patientId,
@@ -487,12 +491,10 @@ export class PracticeController {
           'RESPONSE_REQUIRED',
           'Registre la respuesta del especialista para cerrar.',
         );
-      if (kind === 'APPOINTMENT')
-        await checkPracticeAppointment(tx, data as PracticeData['APPOINTMENT'], body.memberId!, id);
       if (kind === 'LEAVE' && record.status === 'APPROVED')
         await this.checkLeave(tx, data as PracticeData['LEAVE'], body.memberId!, id);
       if (kind === 'RECALL' && record.status === 'SCHEDULED') {
-        const appointment = await tx.practiceRecord.findFirst({
+        const appointment = await tx.practiceTimeline.findFirst({
           where: {
             id: record.appointmentId
               ? String(record.appointmentId)
@@ -530,21 +532,18 @@ export class PracticeController {
         )
           throw new AppError(400, 'PAYROLL_TOTAL', 'Los totales de nómina no coinciden.');
       }
-      const row = previous
-        ? await tx.practiceRecord.update({
-            where: { id: previous.id },
-            data: { data, version: { increment: 1 }, updatedBy: ctx.userId },
-          })
-        : await tx.practiceRecord.create({
-            data: {
-              clinicId: ctx.clinicId,
-              kind,
-              patientId: body.patientId,
-              memberId: body.memberId,
-              data,
-              createdBy: ctx.userId,
-            },
-          });
+      const row = await writeRecord(
+        tx,
+        {
+          clinicId: ctx.clinicId,
+          kind,
+          patientId: body.patientId,
+          memberId: body.memberId,
+          data,
+          createdBy: ctx.userId,
+        },
+        previous ?? undefined,
+      );
       await this.audit.record(tx, {
         action: previous ? 'UPDATE' : 'CREATE',
         entity: `practice.${kind}`,
@@ -612,7 +611,7 @@ export class PracticeController {
         }
       }
       if (kind === 'APPOINTMENT' && ['CANCELLED', 'NO_SHOW'].includes(String(record.status))) {
-        const linked = await tx.practiceRecord.findMany({
+        const linked = await tx.practiceTimeline.findMany({
           where: {
             kind: 'RECALL',
             data: { path: ['appointmentId'], equals: row.id },
@@ -645,7 +644,7 @@ export class PracticeController {
   private async checkLeave(tx: Tx, d: PracticeData['LEAVE'], memberId: string, id?: string) {
     if (d.startsOn.slice(0, 4) !== d.endsOn.slice(0, 4))
       throw new AppError(400, 'LEAVE_YEAR', 'Registre las vacaciones por año calendario.');
-    const other = await tx.practiceRecord.findMany({
+    const other = await tx.practiceTimeline.findMany({
       where: { kind: 'LEAVE', memberId, id: { not: id }, deletedAt: null },
     });
     const approved = other
@@ -653,7 +652,7 @@ export class PracticeController {
       .filter((a) => a.status === 'APPROVED');
     if (approved.some((a) => a.startsOn <= d.endsOn && a.endsOn >= d.startsOn))
       throw new AppError(409, 'LEAVE_CONFLICT', 'Ya hay vacaciones aprobadas en ese período.');
-    const staff = await tx.practiceRecord.findFirst({
+    const staff = await tx.practiceTimeline.findFirst({
       where: { kind: 'STAFF', memberId, deletedAt: null },
     });
     if (!staff)
@@ -670,19 +669,10 @@ export class PracticeController {
       (staff.data as PracticeData['STAFF']).vacationDays
     )
       throw new AppError(409, 'LEAVE_BALANCE', 'La solicitud supera el cupo anual configurado.');
-    const appointments = await tx.practiceRecord.findMany({
-      where: { kind: 'APPOINTMENT', memberId, deletedAt: null },
-    });
-    if (
-      appointments.some((r) => {
-        const a = r.data as PracticeData['APPOINTMENT'];
-        return (
-          !['CANCELLED', 'NO_SHOW', 'COMPLETED'].includes(a.status) &&
-          localDay(new Date(a.startsAt)) >= d.startsOn &&
-          localDay(new Date(a.startsAt)) <= d.endsOn
-        );
-      })
-    )
+    const [schedule] = await tx.$queryRaw<
+      { busy: boolean }[]
+    >`SELECT has_leave_appointments(${memberId}::uuid,${d.startsOn}::date,${d.endsOn}::date) AS busy`;
+    if (schedule?.busy)
       throw new AppError(
         409,
         'LEAVE_APPOINTMENTS',
@@ -697,7 +687,7 @@ export class PracticeController {
       throw new AppError(400, 'EXPORT_KIND', 'Formato no disponible.');
     await this.grant(kind);
     return this.prisma.tenant(async (tx) => {
-      const row = await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } });
+      const row = await tx.practiceTimeline.findFirst({ where: { id, kind, deletedAt: null } });
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Registro no encontrado.');
       const patient = row.patientId ? await this.patientScope(tx, row.patientId) : null;
       const clinic = await tx.clinic.findUniqueOrThrow({
@@ -719,7 +709,7 @@ export class PracticeController {
         const allowed =
           clinical &&
           (clinical.scope !== 'ASSIGNED' ||
-            (await tx.practiceRecord.findFirst({
+            (await tx.practiceTimeline.findFirst({
               where: {
                 memberId: ctx.membershipId,
                 patientId: row.patientId,

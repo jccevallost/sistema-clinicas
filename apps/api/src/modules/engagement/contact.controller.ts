@@ -1,3 +1,4 @@
+import { BookingService } from '../scheduling/booking.service';
 import { PortalPhone } from './application/portal-phone';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
@@ -21,14 +22,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AppError } from '../../common/http/app-error';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { Public, RequirePermission } from '../identity/decorators';
-import {
-  activeClinic,
-  available,
-  lockSchedule,
-  publicContext,
-  signBooking,
-  type Slot,
-} from './booking';
+import { activeClinic, publicContext, signBooking, type Slot } from './booking';
 import { managementToken } from './booking';
 import { BookingController } from './booking.controller';
 import { AdTags, recordTouch, attachTouch } from './marketing';
@@ -436,11 +430,11 @@ export class ContactController {
       ) {
         const { slot, expires } = thread.offer;
         delete thread.offer;
-        await lockSchedule(tx, clinicId);
+        await BookingService.lock(tx, clinicId);
         const valid =
           expires > Date.now() &&
           (
-            await available(tx, clinicId, localDay(new Date(slot.startsAt)), {
+            await BookingService.available(tx, clinicId, localDay(new Date(slot.startsAt)), {
               at: slot.startsAt,
               memberId: slot.memberId,
             })
@@ -453,36 +447,28 @@ export class ContactController {
         const person = await tx.patient.findFirst({
           where: { id: thread.patientId, status: 'ACTIVE', deletedAt: null },
         });
-        const other = await tx.practiceRecord.findMany({
-          where: { patientId: thread.patientId, kind: 'APPOINTMENT', deletedAt: null },
-        });
-        const clash = other.some((r) => {
-          const a = r.data as PracticeData['APPOINTMENT'];
-          return (
-            !['CANCELLED', 'NO_SHOW'].includes(a.status) &&
-            Date.parse(a.startsAt) < Date.parse(slot.startsAt) + slot.minutes * 60000 &&
-            Date.parse(slot.startsAt) < Date.parse(a.startsAt) + a.minutes * 60000
-          );
-        });
+        const clash = await BookingService.patientBusy(
+          tx,
+          { id: thread.patientId },
+          slot.startsAt,
+          slot.minutes,
+        );
         if (!valid || !person || clash)
           reply =
             'Ese turno ya no se puede reservar. Escribe «buscar cita» para consultar los horarios actuales.';
         else {
-          const a = await tx.practiceRecord.create({
+          const a = await BookingService.reserve(tx, {
+            clinicId,
+            patientId: person.id,
+            memberId: slot.memberId,
             data: {
-              clinicId,
-              patientId: person.id,
-              memberId: slot.memberId,
-              kind: 'APPOINTMENT',
-              data: {
-                chairId: slot.chairId,
-                startsAt: slot.startsAt,
-                minutes: slot.minutes,
-                status: 'CONFIRMED',
-                reason: 'Consulta dental',
-                recallDays: 0,
-                notes: 'Reserva confirmada por el paciente en ' + input.channel,
-              },
+              chairId: slot.chairId,
+              startsAt: slot.startsAt,
+              minutes: slot.minutes,
+              status: 'CONFIRMED',
+              reason: 'Consulta dental',
+              recallDays: 0,
+              notes: 'Reserva confirmada por el paciente en ' + input.channel,
             },
           });
           thread.bookedId = a.id;
@@ -516,7 +502,7 @@ export class ContactController {
         thread.bookedId &&
         thread.patientId
       ) {
-        const a = await tx.practiceRecord.findFirst({
+        const a = await tx.practiceTimeline.findFirst({
           where: {
             id: thread.bookedId,
             patientId: thread.patientId,
@@ -528,7 +514,7 @@ export class ContactController {
         if (
           a &&
           d &&
-          ['PENDING', 'CONFIRMED'].includes(d.status) &&
+          ['SCHEDULED', 'CONFIRMED'].includes(d.status) &&
           Date.parse(d.startsAt) > Date.now()
         ) {
           link = portal(
@@ -561,7 +547,7 @@ export class ContactController {
         const dates = [target, ...Array.from({ length: 6 }, (_, i) => addDays(target, i + 1))];
         let pick;
         for (const day of dates) {
-          const choices = await available(tx, clinicId, day);
+          const choices = await BookingService.available(tx, clinicId, day);
           pick = choices.find((c) => {
             const h = Number(
               new Intl.DateTimeFormat('en-GB', {

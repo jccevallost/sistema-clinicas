@@ -1,5 +1,8 @@
 ## Sin publicar — 2026-11-28
 
+- Bloque D. Citas, presupuestos, líneas y vacaciones tienen tablas propias. La migración reversible conserva identificadores, versiones, vínculos clínicos y centavos. PostgreSQL impide citas superpuestas por profesional y sillón.
+- La agenda registra la llegada, el paso por sillón y la atención completada. El portal, recepción y la consulta sin conexión comparten el servicio de reservas. Los borradores guardados con los estados anteriores siguen sincronizando.
+
 - Bloque C. Una clínica con tres sucursales en la demo, asignación de personal, selector de sede y reporte consolidado. La agenda interna y el portal convierten los horarios con la zona IANA del sillón. Los borradores locales se identifican por profesional y sucursal.
 - Configuración de canales cifrada en PostgreSQL, administración por permiso y números y horarios de mensajería por sede.
 - Se incorporaron los requisitos del catálogo y del presupuesto enlazado al diagnóstico. El bloque 16 precede al 15.

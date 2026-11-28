@@ -336,7 +336,7 @@ export function OnlineBooking() {
                 >
                   {copied ? 'Enlace copiado' : 'Copiar mi enlace'}
                 </Button>
-                {managed.data.open && managed.data.status === 'PENDING' && (
+                {managed.data.open && managed.data.status === 'SCHEDULED' && (
                   <Button disabled={change.isPending} onClick={() => change.mutate('confirm')}>
                     Confirmar asistencia
                   </Button>

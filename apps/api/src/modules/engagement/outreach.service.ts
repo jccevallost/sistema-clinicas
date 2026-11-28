@@ -33,17 +33,17 @@ type Upcoming = {
 async function nextAppointment(tx: Tx, clinicId: string) {
   const rows = await tx.$queryRaw<Upcoming[]>`
     SELECT r.id, p.id AS "patientId", p.phone_e164 AS phone, p.first_name AS "firstName",
-           r.data->>'startsAt' AS "startsAt",s.timezone
-    FROM practice_records r
+           to_char(r.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt",s.timezone
+    FROM appointments r
     JOIN sites s ON s.id=r.site_id AND s.clinic_id=r.clinic_id
     JOIN patients p ON p.id = r.patient_id AND p.clinic_id = r.clinic_id
-    WHERE r.clinic_id = ${clinicId}::uuid AND r.kind = 'APPOINTMENT' AND r.deleted_at IS NULL
+    WHERE r.clinic_id = ${clinicId}::uuid AND r.deleted_at IS NULL
       AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.whatsapp_opt_in AND p.phone_e164 IS NOT NULL
-      AND r.data->>'status' IN ('PENDING', 'CONFIRMED')
-      AND (r.data->>'startsAt')::timestamptz BETWEEN now() + interval '15 minutes' AND now() + interval '24 hours'
+      AND r.status IN ('SCHEDULED', 'CONFIRMED')
+      AND r.starts_at BETWEEN now() + interval '15 minutes' AND now() + interval '24 hours'
       AND NOT EXISTS (SELECT 1 FROM engagement_entries e WHERE e.clinic_id = r.clinic_id
-                      AND e.kind = 'APPOINTMENT_REMINDER' AND e.key = r.id::text || ':' || (r.data->>'startsAt'))
-    ORDER BY (r.data->>'startsAt')::timestamptz, r.id LIMIT 1`;
+                      AND e.kind = 'APPOINTMENT_REMINDER' AND split_part(e.key,':',1) = r.id::text AND substring(e.key from 38)::timestamptz=r.starts_at)
+    ORDER BY r.starts_at, r.id LIMIT 1`;
   return rows[0];
 }
 

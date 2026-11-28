@@ -20,7 +20,12 @@ export function signals(records: Evidence[], lastVisit: Date | null, today = loc
       ...(r.data as PracticeData['APPOINTMENT']),
       day: localDay(new Date((r.data as PracticeData['APPOINTMENT']).startsAt)),
     }));
-  if (appts.some((a) => a.day >= today && ['PENDING', 'CONFIRMED', 'ARRIVED'].includes(a.status)))
+  if (
+    appts.some(
+      (a) =>
+        a.day >= today && ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_CHAIR'].includes(a.status),
+    )
+  )
     return [];
   const done = appts
     .filter((a) => a.status === 'COMPLETED')
@@ -56,7 +61,7 @@ export function signals(records: Evidence[], lastVisit: Date | null, today = loc
     !quotes.some(
       (q) =>
         q.updatedAt > rejected.updatedAt &&
-        ['ACCEPTED', 'PRESENTED'].includes((q.data as PracticeData['QUOTE']).status),
+        ['ACCEPTED', 'SENT', 'OPENED'].includes((q.data as PracticeData['QUOTE']).status),
     )
   )
     reasons.push({
@@ -96,7 +101,7 @@ export async function candidates(tx: Tx, requireSiteEvidence = false) {
         phoneE164: true,
       },
     }),
-    tx.practiceRecord.findMany({
+    tx.practiceTimeline.findMany({
       where: { kind: { in: ['APPOINTMENT', 'QUOTE'] }, deletedAt: null },
       select: { id: true, patientId: true, kind: true, data: true, updatedAt: true },
     }),

@@ -3163,7 +3163,7 @@
                           },
                           "status": {
                             "type": "string",
-                            "const": "PENDING"
+                            "const": "SCHEDULED"
                           },
                           "recallDays": {
                             "default": 0,

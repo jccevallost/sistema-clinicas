@@ -62,13 +62,13 @@ export async function clinicPerformance(
   const attendance = await tx.$queryRaw<
     { siteId: string; appointments: number; completed: number; missed: number }[]
   >`
-    SELECT c.site_id AS "siteId", COUNT(*)::int AS appointments,
-      (COUNT(*) FILTER (WHERE r.data->>'status'='COMPLETED'))::int AS completed,
-      (COUNT(*) FILTER (WHERE r.data->>'status'='NO_SHOW'))::int AS missed
-    FROM practice_records r JOIN chairs c ON c.clinic_id=r.clinic_id AND c.id=(r.data->>'chairId')::uuid
-    WHERE r.kind='APPOINTMENT' AND r.deleted_at IS NULL AND r.data->>'status'<>'CANCELLED'
-      AND ((r.data->>'startsAt')::timestamptz AT TIME ZONE coalesce((SELECT timezone FROM sites s WHERE s.id=r.site_id),(SELECT timezone FROM clinics WHERE id=r.clinic_id)))::date BETWEEN ${from}::date AND ${to}::date
-    GROUP BY c.site_id`;
+    SELECT r.site_id AS "siteId", COUNT(*)::int AS appointments,
+      (COUNT(*) FILTER (WHERE r.status='COMPLETED'))::int AS completed,
+      (COUNT(*) FILTER (WHERE r.status='NO_SHOW'))::int AS missed
+    FROM appointments r JOIN sites s ON s.clinic_id=r.clinic_id AND s.id=r.site_id
+    WHERE r.deleted_at IS NULL AND r.status<>'CANCELLED'
+      AND (r.starts_at AT TIME ZONE s.timezone)::date BETWEEN ${from}::date AND ${to}::date
+    GROUP BY r.site_id`;
   for (const row of attendance) {
     const location = bySite.get(row.siteId);
     if (location)
@@ -91,7 +91,7 @@ export async function clinicPerformance(
       (COUNT(*) FILTER (WHERE kind='QUOTE' AND data->>'status'='ACCEPTED'))::int AS "plansAccepted",
       (COUNT(*) FILTER (WHERE kind='DENTAL' AND data->>'state'='PLANNED'))::int AS "treatmentsPlanned",
       (COUNT(*) FILTER (WHERE kind='DENTAL' AND data->>'state'='COMPLETED'))::int AS "treatmentsDone"
-    FROM practice_records r WHERE deleted_at IS NULL AND kind IN ('QUOTE','DENTAL') AND
+    FROM practice_timeline r WHERE deleted_at IS NULL AND kind IN ('QUOTE','DENTAL') AND
       ((CASE WHEN kind='QUOTE' THEN created_at ELSE updated_at END) AT TIME ZONE coalesce((SELECT timezone FROM sites s WHERE s.id=r.site_id),(SELECT timezone FROM clinics WHERE id=r.clinic_id)))::date BETWEEN ${from}::date AND ${to}::date`;
   const totals = sites.reduce(
     (a, s) => ({

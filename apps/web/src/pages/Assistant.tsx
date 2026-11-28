@@ -35,7 +35,7 @@ export function Assistant() {
   const overdue = pending.filter((r) => r.data.dueDate < today);
   const unconfirmed = (appointments.data ?? []).filter(
     (a) =>
-      a.data.status === 'PENDING' &&
+      a.data.status === 'SCHEDULED' &&
       localDay(new Date(a.data.startsAt)) >= today &&
       localDay(new Date(a.data.startsAt)) <= addDays(today, 1),
   );

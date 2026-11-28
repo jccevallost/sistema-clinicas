@@ -395,7 +395,7 @@ export function Quotes({ patientId }: { patientId?: string }) {
                       disabled={save.isPending}
                       onClick={() =>
                         save.mutate(
-                          { ...selected, data: { ...selected.data, status: 'PRESENTED' } },
+                          { ...selected, data: { ...selected.data, status: 'SENT' } },
                           { onSuccess: () => setShow(false) },
                         )
                       }
@@ -403,7 +403,7 @@ export function Quotes({ patientId }: { patientId?: string }) {
                       Marcar presentado
                     </Button>
                   )}
-                  {selected.data.status === 'PRESENTED' && (
+                  {['SENT', 'OPENED'].includes(selected.data.status) && (
                     <>
                       <Button
                         type="button"

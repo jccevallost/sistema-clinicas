@@ -42,7 +42,7 @@ describe('recepción digital', () => {
     expect(signals([cleaning, ortho, quote], null, '2026-09-30')).toHaveLength(3);
     expect(
       signals(
-        [cleaning, ortho, quote, appointment('next', 'Control', '2026-10-02', 'PENDING')],
+        [cleaning, ortho, quote, appointment('next', 'Control', '2026-10-02', 'SCHEDULED')],
         null,
         '2026-09-30',
       ),

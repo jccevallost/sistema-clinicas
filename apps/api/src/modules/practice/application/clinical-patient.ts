@@ -10,7 +10,7 @@ export async function clinicalPatient(tx: Tx, patientId: string, permission: Per
   );
   const assigned =
     !restricted ||
-    (await tx.practiceRecord.findFirst({
+    (await tx.practiceTimeline.findFirst({
       where: {
         patientId,
         memberId: ctx.membershipId,

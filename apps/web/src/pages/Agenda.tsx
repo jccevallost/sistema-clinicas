@@ -61,7 +61,7 @@ export function AppointmentForm({
           minutes: Number(f.get('minutes')),
           chairId: String(f.get('chair')),
           reason: String(f.get('reason')),
-          status: appointment?.data.status ?? 'PENDING',
+          status: appointment?.data.status ?? 'SCHEDULED',
           recallDays: Number(f.get('recallDays')),
           notes: String(f.get('notes') ?? ''),
         },
@@ -382,11 +382,11 @@ export function Agenda() {
                           </small>
                           {a.data.minutes >= 45 && (
                             <small>
-                              {a.data.status === 'PENDING'
+                              {a.data.status === 'SCHEDULED'
                                 ? 'Por confirmar'
                                 : a.data.status === 'CONFIRMED'
                                   ? 'Confirmada'
-                                  : a.data.status === 'ARRIVED'
+                                  : a.data.status === 'CHECKED_IN'
                                     ? 'En clínica'
                                     : a.data.status === 'COMPLETED'
                                       ? 'Completada'
@@ -487,19 +487,19 @@ export function Agenda() {
             </dl>
             <Link to={`/pacientes/${selected.patientId}`}>Abrir ficha del paciente</Link>
             {can(me, 'schedule:write') &&
-              ['PENDING', 'CONFIRMED'].includes(selected.data.status) &&
+              ['SCHEDULED', 'CONFIRMED'].includes(selected.data.status) &&
               Date.parse(selected.data.startsAt) > Date.now() && (
                 <AppointmentLink id={selected.id} />
               )}
             <Feedback error={save.error} />
             {can(me, 'schedule:write') && (
               <div className="page-actions">
-                {selected.data.status === 'PENDING' && (
+                {selected.data.status === 'SCHEDULED' && (
                   <Button disabled={save.isPending} onClick={() => void change('CONFIRMED')}>
                     Confirmar cita
                   </Button>
                 )}
-                {['PENDING', 'CONFIRMED'].includes(selected.data.status) && (
+                {['SCHEDULED', 'CONFIRMED'].includes(selected.data.status) && (
                   <Button
                     variant="secondary"
                     onClick={() => {
@@ -510,17 +510,22 @@ export function Agenda() {
                     Reprogramar
                   </Button>
                 )}
-                {['PENDING', 'CONFIRMED'].includes(selected.data.status) && (
-                  <Button disabled={save.isPending} onClick={() => void change('ARRIVED')}>
+                {['SCHEDULED', 'CONFIRMED'].includes(selected.data.status) && (
+                  <Button disabled={save.isPending} onClick={() => void change('CHECKED_IN')}>
                     Registrar llegada
                   </Button>
                 )}
-                {selected.data.status === 'ARRIVED' && (
+                {selected.data.status === 'CHECKED_IN' && (
+                  <Button disabled={save.isPending} onClick={() => void change('IN_CHAIR')}>
+                    Pasar a sillón
+                  </Button>
+                )}
+                {selected.data.status === 'IN_CHAIR' && (
                   <Button disabled={save.isPending} onClick={() => void change('COMPLETED')}>
                     Completar atención
                   </Button>
                 )}
-                {['PENDING', 'CONFIRMED'].includes(selected.data.status) && (
+                {['SCHEDULED', 'CONFIRMED'].includes(selected.data.status) && (
                   <Button
                     variant="secondary"
                     disabled={save.isPending}
@@ -529,7 +534,7 @@ export function Agenda() {
                     No asistió
                   </Button>
                 )}
-                {['PENDING', 'CONFIRMED', 'ARRIVED'].includes(selected.data.status) && (
+                {['SCHEDULED', 'CONFIRMED', 'CHECKED_IN'].includes(selected.data.status) && (
                   <Button
                     variant="secondary"
                     disabled={save.isPending}

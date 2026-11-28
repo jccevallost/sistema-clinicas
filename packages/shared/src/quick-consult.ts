@@ -17,7 +17,9 @@ export const QuickConsultDto = z
     appointment: z
       .object({
         memberId: z.uuid(),
-        data: AppointmentData.extend({ status: z.literal('PENDING') }),
+        data: AppointmentData.extend({
+          status: z.preprocess((v) => (v === 'PENDING' ? 'SCHEDULED' : v), z.literal('SCHEDULED')),
+        }),
       })
       .optional(),
   })

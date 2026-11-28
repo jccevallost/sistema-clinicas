@@ -235,10 +235,10 @@ export async function answerQuestion(
   if (s.quotes) {
     // El emisor del documento se conserva incluso si dejó de trabajar en la clínica.
     const doctors = await tx.$queryRaw<{ name: string; count: number }[]>`
-      SELECT COALESCE(u.full_name,'Sin profesional asignado') AS name, COUNT(*)::int AS count FROM practice_records r
+      SELECT COALESCE(u.full_name,'Sin profesional asignado') AS name, COUNT(*)::int AS count FROM quotes r
       LEFT JOIN clinic_memberships m ON m.clinic_id=r.clinic_id AND m.user_id=r.created_by AND m.role IN ('OWNER','DENTIST','SPECIALIST')
       LEFT JOIN users u ON u.id=m.user_id
-      WHERE r.kind='QUOTE' AND r.deleted_at IS NULL AND ((${s.closed} AND r.data->>'status'='ACCEPTED') OR (NOT ${s.closed} AND r.data->>'status' IN ('DRAFT','PRESENTED')))
+      WHERE r.deleted_at IS NULL AND ((${s.closed} AND r.status='ACCEPTED') OR (NOT ${s.closed} AND r.status IN ('DRAFT','SENT','OPENED')))
       GROUP BY m.id,u.full_name ORDER BY count DESC,name`;
     const title = s.closed
       ? 'Presupuestos aceptados por emisor'
@@ -281,7 +281,7 @@ export async function answerQuestion(
     for (const r of ranges) {
       const [a] = await tx.$queryRaw<
         { booked: number; missed: number }[]
-      >`SELECT COUNT(*)::int AS booked,(COUNT(*) FILTER(WHERE data->>'status'='NO_SHOW'))::int AS missed FROM practice_records WHERE kind='APPOINTMENT' AND deleted_at IS NULL AND data->>'status'<>'CANCELLED' AND ((data->>'startsAt')::timestamptz AT TIME ZONE coalesce((SELECT timezone FROM sites WHERE id=practice_records.site_id),(SELECT timezone FROM clinics WHERE id=practice_records.clinic_id)))::date BETWEEN ${r.from}::date AND ${r.to}::date`;
+      >`SELECT COUNT(*)::int AS booked,(COUNT(*) FILTER(WHERE a.status='NO_SHOW'))::int AS missed FROM appointments a JOIN sites s ON s.id=a.site_id AND s.clinic_id=a.clinic_id WHERE a.deleted_at IS NULL AND a.status<>'CANCELLED' AND (a.starts_at AT TIME ZONE s.timezone)::date BETWEEN ${r.from}::date AND ${r.to}::date`;
       const missed = /inasisten/.test(normalize(body.question));
       rows.push({
         label: periodLabel(r),

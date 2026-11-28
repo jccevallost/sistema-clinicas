@@ -1,5 +1,7 @@
 # Auditoría y evolución de la demo odontológica
 
+Actualización del bloque D. Las citas, presupuestos con líneas y vacaciones ya residen en tablas propias. El ciclo de la cita incluye el paso por sillón, y PostgreSQL impide los cruces de horario incluso entre sucursales. Los hallazgos de la primera auditoría que describen estos puntos como pendientes se conservan como historial.
+
 Este informe conserva la evaluación de la primera ampliación. Los cambios posteriores en reservas, consulta sin conexión, marketing, archivos, documentos y analítica están en [Recepción y analítica](RECEPCION_Y_ANALITICA.md).
 
 Fecha: 27 de noviembre de 2026. Alcance: panel React/Vite (`apps/web`), API NestJS, contratos compartidos y PostgreSQL. El prototipo histórico Next.js no se modifica; la aplicación activa está en el puerto 5173.

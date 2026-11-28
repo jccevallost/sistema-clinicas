@@ -4,7 +4,7 @@ import { AppError } from '../../../common/http/app-error';
 import type { Tx } from '../../../common/database/prisma.service';
 import type { AuditService } from '../../../common/audit/audit.service';
 import { currentTenant } from '../../../common/tenancy/tenant-context';
-import { lockSchedule } from '../../engagement/booking';
+import { BookingService } from '../../scheduling/booking.service';
 import type { StoragePort } from '../../files/local-storage';
 import { clinicalPatient } from '../../practice/application/clinical-patient';
 export const ReviewIdentity = z.object({
@@ -20,7 +20,7 @@ export async function reviewIntake(
   services: { audit: AuditService; storage: StoragePort },
 ) {
   const ctx = currentTenant();
-  await lockSchedule(tx, ctx.clinicId);
+  await BookingService.lock(tx, ctx.clinicId);
   const patient = await tx.patient.findFirst({
     where: { id: patientId, status: 'PENDING_VERIFICATION', deletedAt: null },
   });
@@ -43,7 +43,7 @@ export async function reviewIntake(
         'REVIEW_MATCH',
         'Revise la ficha existente y confirme expresamente la vinculación.',
       );
-    const work = await tx.practiceRecord.count({
+    const work = await tx.practiceTimeline.count({
       where: { patientId, kind: { not: 'APPOINTMENT' } },
     });
     if (work)
@@ -52,8 +52,8 @@ export async function reviewIntake(
         'REVIEW_CLINICAL',
         'Esta ficha contiene actividad clínica que requiere conciliación profesional.',
       );
-    await tx.practiceRecord.updateMany({
-      where: { patientId, kind: 'APPOINTMENT' },
+    await tx.appointment.updateMany({
+      where: { patientId },
       data: { patientId: match.id, version: { increment: 1 } },
     });
     await services.storage.transferPortalFiles(tx, patientId, match.id);

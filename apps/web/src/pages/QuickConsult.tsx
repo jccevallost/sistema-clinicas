@@ -564,7 +564,7 @@ function ConsultForm({
                   val('time').slice(11, 16),
                   ctx.chairs.find((c) => c.id === val('chair'))?.site.timezone,
                 ),
-                status: 'PENDING',
+                status: 'SCHEDULED',
                 reason: val('reason'),
                 minutes: Number(val('minutes')),
               },

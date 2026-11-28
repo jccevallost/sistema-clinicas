@@ -43,6 +43,15 @@ export class ErrorFilter implements ExceptionFilter {
         .status(400)
         .json({ code: 'VALIDATION', message: 'Revise los datos enviados.', fields, requestId });
     }
+    if (exception instanceof Error && /appointment_(doctor|chair)_free/.test(exception.message)) {
+      return res
+        .status(409)
+        .json({
+          code: 'SCHEDULE_CONFLICT',
+          message: 'El profesional o sillón ya tiene una cita en ese horario.',
+          requestId,
+        });
+    }
     if (exception instanceof Prisma.PrismaClientKnownRequestError && exception.code === 'P2002') {
       return res
         .status(409)

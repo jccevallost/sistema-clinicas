@@ -133,6 +133,9 @@ afterAll(async () => {
       'integration_settings',
       'engagement_entries',
       'clinical_artifacts',
+      'appointments',
+      'quotes',
+      'leaves',
       'practice_records',
       'clinical_alerts',
       'data_consents',
@@ -235,6 +238,14 @@ it('crea el control una sola vez al completar y lo reabre si se cancela la nueva
   let row = (await create('APPOINTMENT', appointment(yesterday, '11:00')).expect(201)).body;
   row = (
     await update('APPOINTMENT', row, { ...row, data: { ...row.data, status: 'ARRIVED' } }).expect(
+      200,
+    )
+  ).body;
+  await update('APPOINTMENT', row, { ...row, data: { ...row.data, status: 'COMPLETED' } }).expect(
+    409,
+  );
+  row = (
+    await update('APPOINTMENT', row, { ...row, data: { ...row.data, status: 'IN_CHAIR' } }).expect(
       200,
     )
   ).body;
@@ -879,7 +890,7 @@ it('conserva la campaña desde el salto a WhatsApp hasta la reserva y cuenta un 
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS n FROM practice_records WHERE clinic_id=$1 AND kind='APPOINTMENT' AND patient_id=$2 AND data->>'status'='CONFIRMED'",
+          "SELECT count(*)::int AS n FROM appointments WHERE clinic_id=$1 AND patient_id=$2 AND status='CONFIRMED'",
           [clinic, person],
         )
       ).rows[0].n,
@@ -973,20 +984,25 @@ it('recuerda la cita consentida por horario, respeta bajas y ofrece confirmació
         [clinic, 'REM-' + tag],
       )
     ).rows[0].id;
-    const start = (hours: number) => new Date(Date.now() + hours * 3600000).toISOString();
-    const data = {
-      startsAt: start(12),
-      minutes: 30,
-      chairId,
-      reason: 'Control',
-      status: 'PENDING',
-      notes: '',
-      recallDays: 0,
-    };
+    const free = await owner.query<{ starts: Date }>(
+      `
+      SELECT starts FROM generate_series(now()+interval '1 hour',now()+interval '22 hours',interval '1 hour') starts
+      WHERE NOT EXISTS(SELECT FROM appointments WHERE clinic_id=$1 AND (member_id=$2 OR chair_id=$3)
+        AND deleted_at IS NULL AND status NOT IN ('CANCELLED','NO_SHOW')
+        AND tstzrange(starts_at,ends_at,'[)') && tstzrange(starts,starts+interval '30 minutes','[)'))
+      ORDER BY starts LIMIT 2`,
+      [clinic, doctor, chairId],
+    );
+    expect(free.rows).toHaveLength(2);
+    const initial = free.rows[0]!.starts.toISOString(),
+      rescheduled = free.rows[1]!.starts.toISOString();
     const appointment = (
       await owner.query(
-        "INSERT INTO practice_records(clinic_id,patient_id,member_id,kind,data,updated_at) VALUES($1,$2,$3,'APPOINTMENT',$4,now()) RETURNING id",
-        [clinic, person, doctor, data],
+        `
+      INSERT INTO appointments(clinic_id,patient_id,member_id,chair_id,site_id,reason,starts_at,ends_at,minutes,status,updated_at)
+      SELECT $1,$2,$3,c.id,c.site_id,'Control',$5::timestamptz,$5::timestamptz+interval '30 minutes',30,'SCHEDULED',now()
+      FROM chairs c WHERE c.id=$4 RETURNING id`,
+        [clinic, person, doctor, chairId, initial],
       )
     ).rows[0].id;
     await outreach.tick(clinic);
@@ -1003,14 +1019,14 @@ it('recuerda la cita consentida por horario, respeta bajas y ofrece confirmació
       .post('/api/v1/booking/public/' + clinic + '/manage')
       .send({ action: 'view', token })
       .expect(201)
-      .expect((r) => expect(r.body.startsAt).toBe(data.startsAt));
-    data.startsAt = start(16);
-    data.status = 'CANCELLED';
-    await owner.query('UPDATE practice_records SET data=$1 WHERE id=$2', [data, appointment]);
+      .expect((r) => expect(r.body.startsAt).toBe(initial));
+    await owner.query(
+      "UPDATE appointments SET starts_at=$1,ends_at=$1::timestamptz+make_interval(mins=>minutes),status='CANCELLED' WHERE id=$2",
+      [rescheduled, appointment],
+    );
     await outreach.tick(clinic);
     expect(fake).toHaveBeenCalledTimes(1);
-    data.status = 'CONFIRMED';
-    await owner.query('UPDATE practice_records SET data=$1 WHERE id=$2', [data, appointment]);
+    await owner.query("UPDATE appointments SET status='CONFIRMED' WHERE id=$1", [appointment]);
     await outreach.tick(clinic);
     await outreach.tick(clinic);
     expect(fake).toHaveBeenCalledTimes(2);
@@ -1088,22 +1104,15 @@ it('conserva la misma respuesta de reserva ante una identificación nueva o ya r
     ).body;
   };
   const before = (
-    await owner.query(
-      "SELECT count(*) FROM practice_records WHERE patient_id=$1 AND kind='APPOINTMENT'",
-      [patientId],
-    )
+    await owner.query('SELECT count(*) FROM appointments WHERE patient_id=$1', [patientId])
   ).rows[0].count;
   const matching = await reserve(0, first.rows[0].id_type, first.rows[0].id_number, '0994115588');
   const fresh = await reserve(4, 'PASAPORTE', 'NEW-' + tag, '0994115566');
   expect(Object.keys(matching)).toEqual(['token']);
   expect(Object.keys(fresh)).toEqual(['token']);
   expect(
-    (
-      await owner.query(
-        "SELECT count(*) FROM practice_records WHERE patient_id=$1 AND kind='APPOINTMENT'",
-        [patientId],
-      )
-    ).rows[0].count,
+    (await owner.query('SELECT count(*) FROM appointments WHERE patient_id=$1', [patientId]))
+      .rows[0].count,
   ).toBe(before);
   const pending = (
     await owner.query(
@@ -1403,4 +1412,119 @@ it('cifra los parámetros de la clínica, oculta los secretos y rechaza edicione
     .set(auth())
     .send({ version: changed.version, changes: { META_ADS_READ_TOKEN: null } })
     .expect(200);
+});
+
+it('PostgreSQL impide dos reservas concurrentes aun cuando los escritores omiten el servicio de agenda', async () => {
+  const clients = [
+    new Client({ connectionString: process.env.TEST_DATABASE_OWNER_URL }),
+    new Client({ connectionString: process.env.TEST_DATABASE_OWNER_URL }),
+  ];
+  const site = (await owner.query('SELECT site_id FROM chairs WHERE id=$1', [chairId])).rows[0]
+    .site_id;
+  const chair = (
+    await owner.query(
+      "INSERT INTO chairs(clinic_id,site_id,name,updated_at) VALUES($1,$2,'Alternativo',now()) RETURNING id",
+      [clinic, site],
+    )
+  ).rows[0].id;
+  const insert = async (client: Client, member: string, seat: string, start: string) =>
+    client.query(
+      "INSERT INTO appointments(clinic_id,site_id,chair_id,member_id,patient_id,starts_at,ends_at,minutes,status,reason,updated_at) VALUES($1,$2,$3,$4,$5,$6::timestamptz,$6::timestamptz+interval '30 minutes',30,'SCHEDULED','Prueba',now())",
+      [clinic, site, seat, member, patientId, start],
+    );
+  await Promise.all(clients.map((c) => c.connect()));
+  try {
+    const day = addDays(tomorrow, 83);
+    for (const [time, secondMember, secondChair, constraint] of [
+      ['10:00', doctor, chair, 'appointment_doctor_free'],
+      ['11:00', specialist, chairId, 'appointment_chair_free'],
+    ] as const) {
+      const start = day + 'T' + time + ':00Z';
+      const results = await Promise.allSettled([
+        insert(clients[0]!, doctor, chairId, start),
+        insert(clients[1]!, secondMember, secondChair, start),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const conflict = results.find((r) => r.status === 'rejected');
+      if (conflict?.reason.code === '40P01') {
+        // PostgreSQL may abort either simultaneous GiST insertion. Retry the aborted write once after the winner commits.
+        const loser = results[0]?.status === 'rejected' ? 0 : 1;
+        await expect(
+          insert(
+            clients[loser]!,
+            loser === 0 ? doctor : secondMember,
+            loser === 0 ? chairId : secondChair,
+            start,
+          ),
+        ).rejects.toMatchObject({ code: '23P01', constraint });
+      } else expect(conflict?.reason).toMatchObject({ code: '23P01', constraint });
+    }
+    await insert(clients[0]!, doctor, chairId, day + 'T11:30:00Z');
+  } finally {
+    await Promise.all(clients.map((c) => c.end()));
+  }
+});
+
+it('guarda cada línea con su pieza, orden y precio y la aísla por sucursal bajo RLS', async () => {
+  const home = (await owner.query('SELECT site_id FROM chairs WHERE id=$1', [chairId])).rows[0]
+    .site_id;
+  const branch = (
+    await http
+      .post('/api/v1/sites')
+      .set(auth())
+      .send({ name: 'Presupuestos', timezone: 'America/Guayaquil' })
+      .expect(201)
+  ).body;
+  const items = [
+    { description: 'Restauración', tooth: 16, quantity: 2, unitCents: 3001 },
+    { description: 'Control', quantity: 1, unitCents: 99 },
+  ];
+  const quote = (
+    await http
+      .post('/api/v1/practice/records/QUOTE')
+      .set({ ...auth(), 'X-Site-Id': branch.id })
+      .send({
+        patientId,
+        data: {
+          title: 'Control de precios',
+          status: 'DRAFT',
+          validUntil: tomorrow,
+          notes: '',
+          lines: items,
+        },
+      })
+      .expect(201)
+  ).body;
+  expect(quote.data.lines).toEqual(items);
+  expect(
+    (await owner.query('SELECT 1 FROM practice_records WHERE id=$1', [quote.id])).rowCount,
+  ).toBe(0);
+  const reader = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await reader.connect();
+  try {
+    await reader.query('BEGIN');
+    await reader.query(
+      "SELECT set_config('app.clinic_id',$1,true),set_config('app.site_scope',$2,true)",
+      [clinic, branch.id],
+    );
+    const lines = () =>
+      reader.query(
+        'SELECT quantity,unit_price,tooth FROM quote_lines WHERE quote_id=$1 ORDER BY position',
+        [quote.id],
+      );
+    expect((await lines()).rows).toEqual([
+      { quantity: 2, unit_price: '30.01', tooth: 16 },
+      { quantity: 1, unit_price: '0.99', tooth: null },
+    ]);
+    await reader.query("SELECT set_config('app.site_scope',$1,true)", [home]);
+    expect((await lines()).rows).toHaveLength(0);
+    await reader.query(
+      "SELECT set_config('app.clinic_id',$1,true),set_config('app.site_scope','all',true)",
+      [other],
+    );
+    expect((await lines()).rows).toHaveLength(0);
+  } finally {
+    await reader.query('ROLLBACK');
+    await reader.end();
+  }
 });

@@ -132,7 +132,8 @@ export function Feedback({ error, success }: { error?: unknown; success?: string
 export const STATUS: Record<string, string> = {
   PENDING: 'Por confirmar',
   CONFIRMED: 'Confirmada',
-  ARRIVED: 'En clínica',
+  CHECKED_IN: 'En clínica',
+  IN_CHAIR: 'En sillón',
   COMPLETED: 'Completada',
   CANCELLED: 'Cancelada',
   NO_SHOW: 'No asistió',
@@ -141,7 +142,9 @@ export const STATUS: Record<string, string> = {
   APPROVED: 'Aprobado',
   REJECTED: 'Rechazado',
   DRAFT: 'Borrador',
-  PRESENTED: 'Presentado',
+  SENT: 'Presentado',
+  OPENED: 'Abierto',
+  EXPIRED: 'Vencido',
   SCHEDULED: 'Agendado',
   DISMISSED: 'Descartado',
 };
