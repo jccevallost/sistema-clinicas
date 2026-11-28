@@ -1,10 +1,30 @@
 import { checkPracticeAppointment } from './appointment-check';
 import { isDeepStrictEqual } from 'node:util';
-import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Module,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { effectiveGrant, type Permission } from '@dental/domain';
-import { addDays, daysInclusive, localDay, payrollTotals, PracticeSchemas, RecordWrite, RECORD_KINDS, type PracticeData, type RecordKind } from '@dental/shared';
+import {
+  addDays,
+  daysInclusive,
+  localDay,
+  payrollTotals,
+  PracticeSchemas,
+  RecordWrite,
+  RECORD_KINDS,
+  type PracticeData,
+  type RecordKind,
+} from '@dental/shared';
 import { z } from 'zod';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService, type Tx } from '../../common/database/prisma.service';
@@ -16,27 +36,60 @@ import { ClinicalArtifactsController } from './clinical-artifacts.controller';
 import { RequirePermission } from '../identity/decorators';
 
 const RIGHTS: Record<RecordKind, [Permission, Permission]> = {
-  APPOINTMENT: ['schedule:read','schedule:write'], DENTAL: ['patient:read_clinical','clinical:write'], ENDO: ['patient:read_clinical','clinical:write'],
-  REFERRAL: ['patient:read_clinical','phase:assign'], QUOTE: ['quote:write','quote:write'], RECALL: ['schedule:read','schedule:write'], TRACE: ['traceability:write','traceability:write'],
-  STAFF: ['config:users','config:users'], LEAVE: ['config:users','config:users'], PAYROLL: ['reports:financial','reports:financial'],
+  APPOINTMENT: ['schedule:read', 'schedule:write'],
+  DENTAL: ['patient:read_clinical', 'clinical:write'],
+  ENDO: ['patient:read_clinical', 'clinical:write'],
+  REFERRAL: ['patient:read_clinical', 'phase:assign'],
+  QUOTE: ['quote:write', 'quote:write'],
+  RECALL: ['schedule:read', 'schedule:write'],
+  TRACE: ['traceability:write', 'traceability:write'],
+  STAFF: ['config:users', 'config:users'],
+  LEAVE: ['config:users', 'config:users'],
+  PAYROLL: ['reports:financial', 'reports:financial'],
 };
-const PATIENT_KINDS: RecordKind[] = ['APPOINTMENT','DENTAL','ENDO','REFERRAL','QUOTE','RECALL','TRACE'];
+const PATIENT_KINDS: RecordKind[] = [
+  'APPOINTMENT',
+  'DENTAL',
+  'ENDO',
+  'REFERRAL',
+  'QUOTE',
+  'RECALL',
+  'TRACE',
+];
 const transitions: Partial<Record<RecordKind, Record<string, string[]>>> = {
-  APPOINTMENT: { PENDING: ['CONFIRMED','ARRIVED','CANCELLED','NO_SHOW'], CONFIRMED: ['ARRIVED','CANCELLED','NO_SHOW'], ARRIVED: ['COMPLETED','CANCELLED'], COMPLETED: [], CANCELLED: [], NO_SHOW: [] },
-  REFERRAL: { REQUESTED: ['ACCEPTED','CANCELLED'], ACCEPTED: ['COMPLETED','CANCELLED'], COMPLETED: [], CANCELLED: [] },
-  QUOTE: { DRAFT: ['PRESENTED'], PRESENTED: ['ACCEPTED','REJECTED'], ACCEPTED: [], REJECTED: [] },
-  LEAVE: { REQUESTED: ['APPROVED','REJECTED'], APPROVED: [], REJECTED: [] },
+  APPOINTMENT: {
+    PENDING: ['CONFIRMED', 'ARRIVED', 'CANCELLED', 'NO_SHOW'],
+    CONFIRMED: ['ARRIVED', 'CANCELLED', 'NO_SHOW'],
+    ARRIVED: ['COMPLETED', 'CANCELLED'],
+    COMPLETED: [],
+    CANCELLED: [],
+    NO_SHOW: [],
+  },
+  REFERRAL: {
+    REQUESTED: ['ACCEPTED', 'CANCELLED'],
+    ACCEPTED: ['COMPLETED', 'CANCELLED'],
+    COMPLETED: [],
+    CANCELLED: [],
+  },
+  QUOTE: { DRAFT: ['PRESENTED'], PRESENTED: ['ACCEPTED', 'REJECTED'], ACCEPTED: [], REJECTED: [] },
+  LEAVE: { REQUESTED: ['APPROVED', 'REJECTED'], APPROVED: [], REJECTED: [] },
   PAYROLL: { DRAFT: ['APPROVED'], APPROVED: [] },
-  RECALL: { PENDING: ['SCHEDULED','DISMISSED'], SCHEDULED: [], DISMISSED: [] },
+  RECALL: { PENDING: ['SCHEDULED', 'DISMISSED'], SCHEDULED: [], DISMISSED: [] },
 };
 
 @ApiTags('operación clínica')
 @ApiBearerAuth()
 @Controller('practice')
 export class PracticeController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly assistant: AssistantService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly assistant: AssistantService,
+  ) {}
 
-  private kind(value: string): RecordKind { return z.enum(RECORD_KINDS).parse(value); }
+  private kind(value: string): RecordKind {
+    return z.enum(RECORD_KINDS).parse(value);
+  }
   private async grant(kind: RecordKind, write = false) {
     const ctx = currentTenant();
     const permission = RIGHTS[kind][write ? 1 : 0];
@@ -44,12 +97,17 @@ export class PracticeController {
     if (g) {
       const module = kind === 'TRACE' ? 'TRACE' : kind === 'PAYROLL' ? 'FINANCE' : null;
       if (module) {
-        const active = await this.prisma.tenant(tx => tx.clinicModule.findFirst({ where: { moduleCode: module, enabled: true } }));
-        if (!active) throw new AppError(403, 'MODULE_DISABLED', 'Este módulo no está activo para su clínica.');
+        const active = await this.prisma.tenant((tx) =>
+          tx.clinicModule.findFirst({ where: { moduleCode: module, enabled: true } }),
+        );
+        if (!active)
+          throw new AppError(403, 'MODULE_DISABLED', 'Este módulo no está activo para su clínica.');
       }
       return g;
     }
-    await this.prisma.tenant(tx => this.audit.record(tx, { action: 'PERMISSION_DENIED', entity: 'practice', entityId: kind }));
+    await this.prisma.tenant((tx) =>
+      this.audit.record(tx, { action: 'PERMISSION_DENIED', entity: 'practice', entityId: kind }),
+    );
     throw new AppError(403, 'FORBIDDEN', 'Su rol no tiene permiso para esta operación.');
   }
 
@@ -57,15 +115,27 @@ export class PracticeController {
     const ctx = currentTenant();
     const grant = effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride);
     const assigned = grant?.scope === 'ASSIGNED';
-    const assignment = !assigned || await tx.practiceRecord.findFirst({ where: { patientId, memberId: ctx.membershipId, kind: { in: ['APPOINTMENT','REFERRAL'] }, deletedAt: null } });
-    const patient = assignment && await tx.patient.findFirst({ where: { id: patientId, deletedAt: null } });
+    const assignment =
+      !assigned ||
+      (await tx.practiceRecord.findFirst({
+        where: {
+          patientId,
+          memberId: ctx.membershipId,
+          kind: { in: ['APPOINTMENT', 'REFERRAL'] },
+          deletedAt: null,
+        },
+      }));
+    const patient =
+      assignment && (await tx.patient.findFirst({ where: { id: patientId, deletedAt: null } }));
     if (!patient) throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado o sin asignación.');
     return patient;
   }
 
   @Get('assistant/status')
   @RequirePermission('schedule:read')
-  assistantStatus() { return this.assistant.status(); }
+  assistantStatus() {
+    return this.assistant.status();
+  }
 
   @Post('assistant/summary')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
@@ -73,17 +143,56 @@ export class PracticeController {
   async assistantSummary() {
     const ctx = currentTenant();
     const grant = effectiveGrant(ctx.role, 'schedule:read', ctx.permissionsOverride);
-    const summary = await this.prisma.tenant(async tx => {
-      const rows = await tx.practiceRecord.findMany({ where: { kind: { in: ['APPOINTMENT','RECALL'] }, deletedAt: null, ...(grant?.scope !== 'ALL' ? { memberId: ctx.membershipId } : {}) } });
+    const summary = await this.prisma.tenant(async (tx) => {
+      const rows = await tx.practiceRecord.findMany({
+        where: {
+          kind: { in: ['APPOINTMENT', 'RECALL'] },
+          deletedAt: null,
+          ...(grant?.scope !== 'ALL' ? { memberId: ctx.membershipId } : {}),
+        },
+      });
       const day = localDay();
-      const appointments = rows.filter(r => r.kind === 'APPOINTMENT').map(r => r.data as PracticeData['APPOINTMENT']).filter(r => localDay(new Date(r.startsAt)) === day && r.status !== 'CANCELLED');
-      const recalls = rows.filter(r => r.kind === 'RECALL').map(r => r.data as PracticeData['RECALL']).filter(r => r.status === 'PENDING');
-      return { citasHoy: appointments.length, porConfirmar: appointments.filter(r => r.status === 'PENDING').length, controlesPendientes: recalls.length, controlesVencidos: recalls.filter(r => r.dueDate < day).length };
+      const appointments = rows
+        .filter((r) => r.kind === 'APPOINTMENT')
+        .map((r) => r.data as PracticeData['APPOINTMENT'])
+        .filter((r) => localDay(new Date(r.startsAt)) === day && r.status !== 'CANCELLED');
+      const recalls = rows
+        .filter((r) => r.kind === 'RECALL')
+        .map((r) => r.data as PracticeData['RECALL'])
+        .filter((r) => r.status === 'PENDING');
+      return {
+        citasHoy: appointments.length,
+        porConfirmar: appointments.filter((r) => r.status === 'PENDING').length,
+        controlesPendientes: recalls.length,
+        controlesVencidos: recalls.filter((r) => r.dueDate < day).length,
+      };
     });
     const result = await this.assistant.summarize(summary);
-    await this.prisma.tenant(async tx => {
-      await this.audit.record(tx, { action: 'CREATE', entity: 'assistant.summary', diff: { model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens } });
-      for (const [metric,quantity] of [['ai.tokens_in',result.inputTokens],['ai.tokens_out',result.outputTokens]] as const) await tx.usageCounter.upsert({ where: { clinicId_period_metric: { clinicId: ctx.clinicId, period: localDay().slice(0,7), metric } }, create: { clinicId: ctx.clinicId, period: localDay().slice(0,7), metric, quantity }, update: { quantity: { increment: quantity } } });
+    await this.prisma.tenant(async (tx) => {
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'assistant.summary',
+        diff: {
+          model: result.model,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+        },
+      });
+      for (const [metric, quantity] of [
+        ['ai.tokens_in', result.inputTokens],
+        ['ai.tokens_out', result.outputTokens],
+      ] as const)
+        await tx.usageCounter.upsert({
+          where: {
+            clinicId_period_metric: {
+              clinicId: ctx.clinicId,
+              period: localDay().slice(0, 7),
+              metric,
+            },
+          },
+          create: { clinicId: ctx.clinicId, period: localDay().slice(0, 7), metric, quantity },
+          update: { quantity: { increment: quantity } },
+        });
     });
     return { text: result.text, generatedAt: new Date().toISOString(), model: result.model };
   }
@@ -91,20 +200,43 @@ export class PracticeController {
   @Get('payroll-resources')
   @RequirePermission('reports:financial')
   payrollResources() {
-    return this.prisma.tenant(async tx => {
-      const members = await tx.clinicMembership.findMany({ where: { clinicId: currentTenant().clinicId, active: true }, select: { id: true, user: { select: { fullName: true } } } });
-      const profiles = await tx.practiceRecord.findMany({ where: { kind: 'STAFF', deletedAt: null } });
-      await this.audit.record(tx, { action: 'READ', entity: 'practice.payroll-resources', diff: { count: members.length } });
-      return members.map(m => ({ id: m.id, name: m.user.fullName, profile: profiles.find(p => p.memberId === m.id) ?? null }));
+    return this.prisma.tenant(async (tx) => {
+      const members = await tx.clinicMembership.findMany({
+        where: { clinicId: currentTenant().clinicId, active: true },
+        select: { id: true, user: { select: { fullName: true } } },
+      });
+      const profiles = await tx.practiceRecord.findMany({
+        where: { kind: 'STAFF', deletedAt: null },
+      });
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: 'practice.payroll-resources',
+        diff: { count: members.length },
+      });
+      return members.map((m) => ({
+        id: m.id,
+        name: m.user.fullName,
+        profile: profiles.find((p) => p.memberId === m.id) ?? null,
+      }));
     });
   }
 
   @Get('resources')
   @RequirePermission('schedule:read')
   resources() {
-    return this.prisma.tenant(async tx => ({
-      doctors: await tx.clinicMembership.findMany({ where: { clinicId: currentTenant().clinicId, active: true, role: { in: ['OWNER','DENTIST','SPECIALIST'] } }, select: { id: true, specialty: true, color: true, user: { select: { fullName: true } } } }),
-      chairs: await tx.chair.findMany({ where: { active: true, site: { status: 'ACTIVE' } }, select: { id: true, name: true, site: { select: { name: true } } } }),
+    return this.prisma.tenant(async (tx) => ({
+      doctors: await tx.clinicMembership.findMany({
+        where: {
+          clinicId: currentTenant().clinicId,
+          active: true,
+          role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
+        },
+        select: { id: true, specialty: true, color: true, user: { select: { fullName: true } } },
+      }),
+      chairs: await tx.chair.findMany({
+        where: { active: true, site: { status: 'ACTIVE' } },
+        select: { id: true, name: true, site: { select: { name: true } } },
+      }),
     }));
   }
 
@@ -113,98 +245,368 @@ export class PracticeController {
     const kind = this.kind(value);
     const grant = await this.grant(kind);
     if (patientId) z.uuid().parse(patientId);
-    return this.prisma.tenant(async tx => {
+    return this.prisma.tenant(async (tx) => {
       if (patientId) await this.patientScope(tx, patientId);
       const ctx = currentTenant();
-      const demographicGrant = effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride);
-      const assigned = PATIENT_KINDS.includes(kind) && (grant.scope === 'ASSIGNED' || demographicGrant?.scope === 'ASSIGNED');
-      const assignments = assigned ? await tx.practiceRecord.findMany({ where: { memberId: ctx.membershipId, kind: { in: ['APPOINTMENT','REFERRAL'] }, deletedAt: null }, select: { patientId: true } }) : [];
-      const rows = await tx.practiceRecord.findMany({ where: { kind, deletedAt: null, ...(assigned ? { patientId: { in: assignments.flatMap(r => r.patientId ? [r.patientId] : []) } } : {}), ...(patientId ? { patientId } : {}), ...(grant.scope === 'OWN' ? { memberId: ctx.membershipId } : {}) }, orderBy: { createdAt: 'desc' }, take: 1000 });
-      await this.audit.record(tx, { action: 'READ', entity: `practice.${kind}`, patientId, diff: { count: rows.length } });
+      const demographicGrant = effectiveGrant(
+        ctx.role,
+        'patient:read_demographics',
+        ctx.permissionsOverride,
+      );
+      const assigned =
+        PATIENT_KINDS.includes(kind) &&
+        (grant.scope === 'ASSIGNED' || demographicGrant?.scope === 'ASSIGNED');
+      const assignments = assigned
+        ? await tx.practiceRecord.findMany({
+            where: {
+              memberId: ctx.membershipId,
+              kind: { in: ['APPOINTMENT', 'REFERRAL'] },
+              deletedAt: null,
+            },
+            select: { patientId: true },
+          })
+        : [];
+      const rows = await tx.practiceRecord.findMany({
+        where: {
+          kind,
+          deletedAt: null,
+          ...(assigned
+            ? { patientId: { in: assignments.flatMap((r) => (r.patientId ? [r.patientId] : [])) } }
+            : {}),
+          ...(patientId ? { patientId } : {}),
+          ...(grant.scope === 'OWN' ? { memberId: ctx.membershipId } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 1000,
+      });
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: `practice.${kind}`,
+        patientId,
+        diff: { count: rows.length },
+      });
       return rows;
     });
   }
 
   @Post('records/:kind')
   @ApiZodBody(RecordWrite)
-  create(@Param('kind') kind: string, @Body(new ZodPipe(RecordWrite)) body: z.infer<typeof RecordWrite>) { return this.save(this.kind(kind), body); }
+  create(
+    @Param('kind') kind: string,
+    @Body(new ZodPipe(RecordWrite)) body: z.infer<typeof RecordWrite>,
+  ) {
+    return this.save(this.kind(kind), body);
+  }
 
   @Patch('records/:kind/:id')
   @ApiZodBody(RecordWrite)
-  update(@Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(RecordWrite)) body: z.infer<typeof RecordWrite>) { return this.save(this.kind(kind), body, id); }
+  update(
+    @Param('kind') kind: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(RecordWrite)) body: z.infer<typeof RecordWrite>,
+  ) {
+    return this.save(this.kind(kind), body, id);
+  }
 
   private async save(kind: RecordKind, body: z.infer<typeof RecordWrite>, id?: string) {
     const grant = await this.grant(kind, true);
     const data = PracticeSchemas[kind].parse(body.data);
     const ctx = currentTenant();
-    return this.prisma.tenant(async tx => {
+    return this.prisma.tenant(async (tx) => {
       // Serialize checks and writes within a clinic, including overlapping appointments/leave.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${ctx.clinicId}`},0))`;
-      const previous = id ? await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } }) : null;
+      const previous = id
+        ? await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } })
+        : null;
       if (id && !previous) throw new AppError(404, 'NOT_FOUND', 'Registro no encontrado.');
-      if (previous && previous.version !== body.version) throw new AppError(409, 'VERSION_CONFLICT', 'El registro cambió. Actualice la pantalla antes de guardar.');
-      if (previous && (previous.patientId !== body.patientId || previous.memberId !== body.memberId)) throw new AppError(409, 'IMMUTABLE_LINK', 'Los vínculos del registro no pueden cambiarse.');
-      if (grant.scope === 'OWN' && body.memberId !== ctx.membershipId) throw new AppError(403, 'FORBIDDEN', 'Solo puede modificar su propia agenda.');
+      if (previous && previous.version !== body.version)
+        throw new AppError(
+          409,
+          'VERSION_CONFLICT',
+          'El registro cambió. Actualice la pantalla antes de guardar.',
+        );
+      if (
+        previous &&
+        (previous.patientId !== body.patientId || previous.memberId !== body.memberId)
+      )
+        throw new AppError(409, 'IMMUTABLE_LINK', 'Los vínculos del registro no pueden cambiarse.');
+      if (grant.scope === 'OWN' && body.memberId !== ctx.membershipId)
+        throw new AppError(403, 'FORBIDDEN', 'Solo puede modificar su propia agenda.');
       if (PATIENT_KINDS.includes(kind)) {
         if (!body.patientId) throw new AppError(400, 'PATIENT_REQUIRED', 'Seleccione un paciente.');
         await this.patientScope(tx, body.patientId);
-      } else if (body.patientId) throw new AppError(400, 'PATIENT_NOT_ALLOWED', 'Este registro no admite paciente.');
-      if (['APPOINTMENT','REFERRAL','STAFF','LEAVE','PAYROLL'].includes(kind) && !body.memberId) throw new AppError(400, 'MEMBER_REQUIRED', 'Seleccione un profesional.');
-      if (body.memberId && !await tx.clinicMembership.findFirst({ where: { id: body.memberId, clinicId: ctx.clinicId, active: true } })) throw new AppError(400, 'MEMBER_INVALID', 'Profesional no activo en esta clínica.');
-      if (['APPOINTMENT','REFERRAL'].includes(kind) && !await tx.clinicMembership.findFirst({ where: { id: body.memberId!, role: { in: ['OWNER','DENTIST','SPECIALIST'] } } })) throw new AppError(400, 'DOCTOR_REQUIRED', 'Seleccione un profesional clínico.');
-      const linkedRecall = body.recallId ? await tx.practiceRecord.findFirst({ where: { id: body.recallId, kind: 'RECALL', patientId: body.patientId, deletedAt: null } }) : null;
-      if (body.recallId && (kind !== 'APPOINTMENT' || id || !linkedRecall || (linkedRecall.data as PracticeData['RECALL']).status !== 'PENDING')) throw new AppError(409, 'RECALL_UNAVAILABLE', 'El control ya fue agendado o no está disponible.');
-      if (linkedRecall && grant.scope === 'OWN' && linkedRecall.memberId && linkedRecall.memberId !== ctx.membershipId) throw new AppError(403, 'FORBIDDEN', 'Este control pertenece a otro profesional.');
+      } else if (body.patientId)
+        throw new AppError(400, 'PATIENT_NOT_ALLOWED', 'Este registro no admite paciente.');
+      if (['APPOINTMENT', 'REFERRAL', 'STAFF', 'LEAVE', 'PAYROLL'].includes(kind) && !body.memberId)
+        throw new AppError(400, 'MEMBER_REQUIRED', 'Seleccione un profesional.');
+      if (
+        body.memberId &&
+        !(await tx.clinicMembership.findFirst({
+          where: { id: body.memberId, clinicId: ctx.clinicId, active: true },
+        }))
+      )
+        throw new AppError(400, 'MEMBER_INVALID', 'Profesional no activo en esta clínica.');
+      if (
+        ['APPOINTMENT', 'REFERRAL'].includes(kind) &&
+        !(await tx.clinicMembership.findFirst({
+          where: { id: body.memberId!, role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] } },
+        }))
+      )
+        throw new AppError(400, 'DOCTOR_REQUIRED', 'Seleccione un profesional clínico.');
+      const linkedRecall = body.recallId
+        ? await tx.practiceRecord.findFirst({
+            where: {
+              id: body.recallId,
+              kind: 'RECALL',
+              patientId: body.patientId,
+              deletedAt: null,
+            },
+          })
+        : null;
+      if (
+        body.recallId &&
+        (kind !== 'APPOINTMENT' ||
+          id ||
+          !linkedRecall ||
+          (linkedRecall.data as PracticeData['RECALL']).status !== 'PENDING')
+      )
+        throw new AppError(
+          409,
+          'RECALL_UNAVAILABLE',
+          'El control ya fue agendado o no está disponible.',
+        );
+      if (
+        linkedRecall &&
+        grant.scope === 'OWN' &&
+        linkedRecall.memberId &&
+        linkedRecall.memberId !== ctx.membershipId
+      )
+        throw new AppError(403, 'FORBIDDEN', 'Este control pertenece a otro profesional.');
       const record = data as Record<string, unknown>;
       const old = previous?.data as Record<string, unknown> | undefined;
-      if (previous && old?.status !== record.status && transitions[kind] && !transitions[kind]![String(old?.status)]?.includes(String(record.status))) throw new AppError(409, 'INVALID_TRANSITION', 'El cambio de estado no está permitido.');
-      if (!previous && transitions[kind] && !['PENDING','REQUESTED','DRAFT'].includes(String(record.status))) throw new AppError(400, 'INITIAL_STATE', 'Estado inicial inválido.');
-      if (previous && ((kind === 'PAYROLL' && old?.status === 'APPROVED') || (kind === 'QUOTE' && ['ACCEPTED','REJECTED'].includes(String(old?.status))) || (kind === 'APPOINTMENT' && ['COMPLETED','CANCELLED','NO_SHOW'].includes(String(old?.status))) || (kind === 'LEAVE' && old?.status !== 'REQUESTED'))) throw new AppError(409, 'LOCKED', 'El registro cerrado no admite modificaciones.');
-      if (previous && ((kind === 'QUOTE' && old?.status === 'PRESENTED') || (kind === 'PAYROLL' && record.status === 'APPROVED'))) {
+      if (
+        previous &&
+        old?.status !== record.status &&
+        transitions[kind] &&
+        !transitions[kind]![String(old?.status)]?.includes(String(record.status))
+      )
+        throw new AppError(409, 'INVALID_TRANSITION', 'El cambio de estado no está permitido.');
+      if (
+        !previous &&
+        transitions[kind] &&
+        !['PENDING', 'REQUESTED', 'DRAFT'].includes(String(record.status))
+      )
+        throw new AppError(400, 'INITIAL_STATE', 'Estado inicial inválido.');
+      if (
+        previous &&
+        ((kind === 'PAYROLL' && old?.status === 'APPROVED') ||
+          (kind === 'QUOTE' && ['ACCEPTED', 'REJECTED'].includes(String(old?.status))) ||
+          (kind === 'APPOINTMENT' &&
+            ['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(String(old?.status))) ||
+          (kind === 'LEAVE' && old?.status !== 'REQUESTED'))
+      )
+        throw new AppError(409, 'LOCKED', 'El registro cerrado no admite modificaciones.');
+      if (
+        previous &&
+        ((kind === 'QUOTE' && old?.status === 'PRESENTED') ||
+          (kind === 'PAYROLL' && record.status === 'APPROVED'))
+      ) {
         const { status: _before, ...before } = old ?? {};
         const { status: _after, ...after } = record;
-        if (!isDeepStrictEqual(before,after)) throw new AppError(409, 'LOCKED_CONTENT', 'Revise los valores antes de presentar o aprobar.');
+        if (!isDeepStrictEqual(before, after))
+          throw new AppError(
+            409,
+            'LOCKED_CONTENT',
+            'Revise los valores antes de presentar o aprobar.',
+          );
       }
       if (kind === 'QUOTE' && old?.facialAssessmentId !== record.facialAssessmentId) {
         const clinical = effectiveGrant(ctx.role, 'patient:read_clinical', ctx.permissionsOverride);
-        if (!clinical) throw new AppError(403, 'FORBIDDEN', 'Necesita acceso clínico para adjuntar la valoración.');
-        if (clinical.scope === 'ASSIGNED' && !await tx.practiceRecord.findFirst({ where: { memberId: ctx.membershipId, patientId: body.patientId, kind: { in: ['REFERRAL','APPOINTMENT'] }, deletedAt: null } })) throw new AppError(404, 'NOT_FOUND', 'Paciente sin asignación.');
-        const exists = !record.facialAssessmentId || await tx.clinicalArtifact.findFirst({ where: { id: String(record.facialAssessmentId), patientId: body.patientId!, kind: 'FACIAL' }, select: { id: true } });
-        if (!exists) throw new AppError(400, 'ASSESSMENT_INVALID', 'Seleccione una valoración facial de este paciente.');
+        if (!clinical)
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Necesita acceso clínico para adjuntar la valoración.',
+          );
+        if (
+          clinical.scope === 'ASSIGNED' &&
+          !(await tx.practiceRecord.findFirst({
+            where: {
+              memberId: ctx.membershipId,
+              patientId: body.patientId,
+              kind: { in: ['REFERRAL', 'APPOINTMENT'] },
+              deletedAt: null,
+            },
+          }))
+        )
+          throw new AppError(404, 'NOT_FOUND', 'Paciente sin asignación.');
+        const exists =
+          !record.facialAssessmentId ||
+          (await tx.clinicalArtifact.findFirst({
+            where: {
+              id: String(record.facialAssessmentId),
+              patientId: body.patientId!,
+              kind: 'FACIAL',
+            },
+            select: { id: true },
+          }));
+        if (!exists)
+          throw new AppError(
+            400,
+            'ASSESSMENT_INVALID',
+            'Seleccione una valoración facial de este paciente.',
+          );
       }
-      if (kind === 'TRACE' && (data as PracticeData['TRACE']).expiresOn < localDay()) throw new AppError(400, 'EXPIRED_MATERIAL', 'El material está caducado.');
-      if (kind === 'REFERRAL' && record.status === 'COMPLETED' && !String(record.response).trim()) throw new AppError(400, 'RESPONSE_REQUIRED', 'Registre la respuesta del especialista para cerrar.');
-      if (kind === 'APPOINTMENT') await checkPracticeAppointment(tx, data as PracticeData['APPOINTMENT'], body.memberId!, id);
-      if (kind === 'LEAVE' && record.status === 'APPROVED') await this.checkLeave(tx, data as PracticeData['LEAVE'], body.memberId!, id);
+      if (kind === 'TRACE' && (data as PracticeData['TRACE']).expiresOn < localDay())
+        throw new AppError(400, 'EXPIRED_MATERIAL', 'El material está caducado.');
+      if (kind === 'REFERRAL' && record.status === 'COMPLETED' && !String(record.response).trim())
+        throw new AppError(
+          400,
+          'RESPONSE_REQUIRED',
+          'Registre la respuesta del especialista para cerrar.',
+        );
+      if (kind === 'APPOINTMENT')
+        await checkPracticeAppointment(tx, data as PracticeData['APPOINTMENT'], body.memberId!, id);
+      if (kind === 'LEAVE' && record.status === 'APPROVED')
+        await this.checkLeave(tx, data as PracticeData['LEAVE'], body.memberId!, id);
       if (kind === 'RECALL' && record.status === 'SCHEDULED') {
-        const appointment = await tx.practiceRecord.findFirst({ where: { id: record.appointmentId ? String(record.appointmentId) : '00000000-0000-0000-0000-000000000000', kind: 'APPOINTMENT', patientId: body.patientId, deletedAt: null } });
-        if (!appointment || ['CANCELLED','NO_SHOW'].includes((appointment.data as PracticeData['APPOINTMENT']).status)) throw new AppError(400, 'APPOINTMENT_REQUIRED', 'Primero cree una cita válida para este control.');
+        const appointment = await tx.practiceRecord.findFirst({
+          where: {
+            id: record.appointmentId
+              ? String(record.appointmentId)
+              : '00000000-0000-0000-0000-000000000000',
+            kind: 'APPOINTMENT',
+            patientId: body.patientId,
+            deletedAt: null,
+          },
+        });
+        if (
+          !appointment ||
+          ['CANCELLED', 'NO_SHOW'].includes(
+            (appointment.data as PracticeData['APPOINTMENT']).status,
+          )
+        )
+          throw new AppError(
+            400,
+            'APPOINTMENT_REQUIRED',
+            'Primero cree una cita válida para este control.',
+          );
       }
       if (kind === 'PAYROLL') {
         const d = data as PracticeData['PAYROLL'];
-        const totals = payrollTotals(d.baseCents, d.productionCents, d.commissionPct, d.bonusCents, d.deductionCents);
-        if (totals.netCents < 0 || d.netCents !== totals.netCents || d.commissionCents !== totals.commissionCents) throw new AppError(400, 'PAYROLL_TOTAL', 'Los totales de nómina no coinciden.');
+        const totals = payrollTotals(
+          d.baseCents,
+          d.productionCents,
+          d.commissionPct,
+          d.bonusCents,
+          d.deductionCents,
+        );
+        if (
+          totals.netCents < 0 ||
+          d.netCents !== totals.netCents ||
+          d.commissionCents !== totals.commissionCents
+        )
+          throw new AppError(400, 'PAYROLL_TOTAL', 'Los totales de nómina no coinciden.');
       }
-      const row = previous ? await tx.practiceRecord.update({ where: { id: previous.id }, data: { data, version: { increment: 1 }, updatedBy: ctx.userId } }) : await tx.practiceRecord.create({ data: { clinicId: ctx.clinicId, kind, patientId: body.patientId, memberId: body.memberId, data, createdBy: ctx.userId } });
-      await this.audit.record(tx, { action: previous ? 'UPDATE' : 'CREATE', entity: `practice.${kind}`, entityId: row.id, patientId: body.patientId, diff: { version: row.version, previous: old ?? null, current: record } });
+      const row = previous
+        ? await tx.practiceRecord.update({
+            where: { id: previous.id },
+            data: { data, version: { increment: 1 }, updatedBy: ctx.userId },
+          })
+        : await tx.practiceRecord.create({
+            data: {
+              clinicId: ctx.clinicId,
+              kind,
+              patientId: body.patientId,
+              memberId: body.memberId,
+              data,
+              createdBy: ctx.userId,
+            },
+          });
+      await this.audit.record(tx, {
+        action: previous ? 'UPDATE' : 'CREATE',
+        entity: `practice.${kind}`,
+        entityId: row.id,
+        patientId: body.patientId,
+        diff: { version: row.version, previous: old ?? null, current: record },
+      });
       if (linkedRecall) {
-        await tx.practiceRecord.update({ where: { id: linkedRecall.id }, data: { data: { ...(linkedRecall.data as PracticeData['RECALL']), status: 'SCHEDULED', appointmentId: row.id }, version: { increment: 1 }, updatedBy: ctx.userId } });
-        await this.audit.record(tx, { action: 'UPDATE', entity: 'practice.RECALL', entityId: linkedRecall.id, patientId: row.patientId, diff: { appointmentId: row.id, status: 'SCHEDULED' } });
+        await tx.practiceRecord.update({
+          where: { id: linkedRecall.id },
+          data: {
+            data: {
+              ...(linkedRecall.data as PracticeData['RECALL']),
+              status: 'SCHEDULED',
+              appointmentId: row.id,
+            },
+            version: { increment: 1 },
+            updatedBy: ctx.userId,
+          },
+        });
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'practice.RECALL',
+          entityId: linkedRecall.id,
+          patientId: row.patientId,
+          diff: { appointmentId: row.id, status: 'SCHEDULED' },
+        });
       }
       if (kind === 'APPOINTMENT' && record.status === 'COMPLETED' && old?.status !== 'COMPLETED') {
         const d = data as PracticeData['APPOINTMENT'];
-        await tx.patient.update({ where: { id: body.patientId! }, data: { lastVisitAt: new Date(d.startsAt) } });
+        await tx.patient.update({
+          where: { id: body.patientId! },
+          data: { lastVisitAt: new Date(d.startsAt) },
+        });
         if (d.recallDays > 0) {
-          const recall = await tx.practiceRecord.create({ data: { clinicId: ctx.clinicId, kind: 'RECALL', patientId: body.patientId, memberId: body.memberId, createdBy: ctx.userId, data: { reason: `Control de ${d.reason}`, dueDate: addDays(localDay(new Date(d.startsAt)), d.recallDays), status: 'PENDING', sourceId: row.id } } });
-          await this.audit.record(tx, { action: 'CREATE', entity: 'practice.RECALL', entityId: recall.id, patientId: body.patientId, diff: { automatic: true, sourceId: row.id } });
+          const recall = await tx.practiceRecord.create({
+            data: {
+              clinicId: ctx.clinicId,
+              kind: 'RECALL',
+              patientId: body.patientId,
+              memberId: body.memberId,
+              createdBy: ctx.userId,
+              data: {
+                reason: `Control de ${d.reason}`,
+                dueDate: addDays(localDay(new Date(d.startsAt)), d.recallDays),
+                status: 'PENDING',
+                sourceId: row.id,
+              },
+            },
+          });
+          await this.audit.record(tx, {
+            action: 'CREATE',
+            entity: 'practice.RECALL',
+            entityId: recall.id,
+            patientId: body.patientId,
+            diff: { automatic: true, sourceId: row.id },
+          });
         }
       }
-      if (kind === 'APPOINTMENT' && ['CANCELLED','NO_SHOW'].includes(String(record.status))) {
-        const linked = await tx.practiceRecord.findMany({ where: { kind: 'RECALL', data: { path: ['appointmentId'], equals: row.id }, deletedAt: null } });
+      if (kind === 'APPOINTMENT' && ['CANCELLED', 'NO_SHOW'].includes(String(record.status))) {
+        const linked = await tx.practiceRecord.findMany({
+          where: {
+            kind: 'RECALL',
+            data: { path: ['appointmentId'], equals: row.id },
+            deletedAt: null,
+          },
+        });
         for (const recall of linked) {
           const { appointmentId: _appointmentId, ...rest } = recall.data as PracticeData['RECALL'];
-          await tx.practiceRecord.update({ where: { id: recall.id }, data: { data: { ...rest, status: 'PENDING' }, version: { increment: 1 }, updatedBy: ctx.userId } });
-          await this.audit.record(tx, { action: 'UPDATE', entity: 'practice.RECALL', entityId: recall.id, patientId: recall.patientId, diff: { automatic: true, reason: record.status } });
+          await tx.practiceRecord.update({
+            where: { id: recall.id },
+            data: {
+              data: { ...rest, status: 'PENDING' },
+              version: { increment: 1 },
+              updatedBy: ctx.userId,
+            },
+          });
+          await this.audit.record(tx, {
+            action: 'UPDATE',
+            entity: 'practice.RECALL',
+            entityId: recall.id,
+            patientId: recall.patientId,
+            diff: { automatic: true, reason: record.status },
+          });
         }
       }
       return row;
@@ -212,42 +614,117 @@ export class PracticeController {
   }
 
   private async checkLeave(tx: Tx, d: PracticeData['LEAVE'], memberId: string, id?: string) {
-    if (d.startsOn.slice(0,4) !== d.endsOn.slice(0,4)) throw new AppError(400, 'LEAVE_YEAR', 'Registre las vacaciones por año calendario.');
-    const other = await tx.practiceRecord.findMany({ where: { kind: 'LEAVE', memberId, id: { not: id }, deletedAt: null } });
-    const approved = other.map(r => r.data as PracticeData['LEAVE']).filter(a => a.status === 'APPROVED');
-    if (approved.some(a => a.startsOn <= d.endsOn && a.endsOn >= d.startsOn)) throw new AppError(409, 'LEAVE_CONFLICT', 'Ya hay vacaciones aprobadas en ese período.');
-    const staff = await tx.practiceRecord.findFirst({ where: { kind: 'STAFF', memberId, deletedAt: null } });
-    if (!staff) throw new AppError(400, 'STAFF_REQUIRED', 'Configure primero el contrato y el cupo de vacaciones.');
-    const used = approved.filter(a => a.startsOn.slice(0,4) === d.startsOn.slice(0,4)).reduce((s,a) => s + daysInclusive(a.startsOn,a.endsOn),0);
-    if (used + daysInclusive(d.startsOn,d.endsOn) > (staff.data as PracticeData['STAFF']).vacationDays) throw new AppError(409, 'LEAVE_BALANCE', 'La solicitud supera el cupo anual configurado.');
-    const appointments = await tx.practiceRecord.findMany({ where: { kind: 'APPOINTMENT', memberId, deletedAt: null } });
-    if (appointments.some(r => { const a = r.data as PracticeData['APPOINTMENT']; return !['CANCELLED','NO_SHOW','COMPLETED'].includes(a.status) && localDay(new Date(a.startsAt)) >= d.startsOn && localDay(new Date(a.startsAt)) <= d.endsOn; })) throw new AppError(409, 'LEAVE_APPOINTMENTS', 'Reprograme las citas de ese período antes de aprobar las vacaciones.');
+    if (d.startsOn.slice(0, 4) !== d.endsOn.slice(0, 4))
+      throw new AppError(400, 'LEAVE_YEAR', 'Registre las vacaciones por año calendario.');
+    const other = await tx.practiceRecord.findMany({
+      where: { kind: 'LEAVE', memberId, id: { not: id }, deletedAt: null },
+    });
+    const approved = other
+      .map((r) => r.data as PracticeData['LEAVE'])
+      .filter((a) => a.status === 'APPROVED');
+    if (approved.some((a) => a.startsOn <= d.endsOn && a.endsOn >= d.startsOn))
+      throw new AppError(409, 'LEAVE_CONFLICT', 'Ya hay vacaciones aprobadas en ese período.');
+    const staff = await tx.practiceRecord.findFirst({
+      where: { kind: 'STAFF', memberId, deletedAt: null },
+    });
+    if (!staff)
+      throw new AppError(
+        400,
+        'STAFF_REQUIRED',
+        'Configure primero el contrato y el cupo de vacaciones.',
+      );
+    const used = approved
+      .filter((a) => a.startsOn.slice(0, 4) === d.startsOn.slice(0, 4))
+      .reduce((s, a) => s + daysInclusive(a.startsOn, a.endsOn), 0);
+    if (
+      used + daysInclusive(d.startsOn, d.endsOn) >
+      (staff.data as PracticeData['STAFF']).vacationDays
+    )
+      throw new AppError(409, 'LEAVE_BALANCE', 'La solicitud supera el cupo anual configurado.');
+    const appointments = await tx.practiceRecord.findMany({
+      where: { kind: 'APPOINTMENT', memberId, deletedAt: null },
+    });
+    if (
+      appointments.some((r) => {
+        const a = r.data as PracticeData['APPOINTMENT'];
+        return (
+          !['CANCELLED', 'NO_SHOW', 'COMPLETED'].includes(a.status) &&
+          localDay(new Date(a.startsAt)) >= d.startsOn &&
+          localDay(new Date(a.startsAt)) <= d.endsOn
+        );
+      })
+    )
+      throw new AppError(
+        409,
+        'LEAVE_APPOINTMENTS',
+        'Reprograme las citas de ese período antes de aprobar las vacaciones.',
+      );
   }
 
   @Post('export/:kind/:id')
   async exportRecord(@Param('kind') value: string, @Param('id', ParseUUIDPipe) id: string) {
     const kind = this.kind(value);
-    if (!['QUOTE','PAYROLL'].includes(kind)) throw new AppError(400, 'EXPORT_KIND', 'Formato no disponible.');
+    if (!['QUOTE', 'PAYROLL'].includes(kind))
+      throw new AppError(400, 'EXPORT_KIND', 'Formato no disponible.');
     await this.grant(kind);
-    return this.prisma.tenant(async tx => {
+    return this.prisma.tenant(async (tx) => {
       const row = await tx.practiceRecord.findFirst({ where: { id, kind, deletedAt: null } });
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Registro no encontrado.');
-      const patient = row.patientId ? await this.patientScope(tx,row.patientId) : null;
-      const clinic = await tx.clinic.findUniqueOrThrow({ where: { id: currentTenant().clinicId }, select: { name: true, ruc: true } });
-      const member = row.memberId ? await tx.clinicMembership.findFirst({ where: { id: row.memberId }, select: { user: { select: { fullName: true } } } }) : null;
+      const patient = row.patientId ? await this.patientScope(tx, row.patientId) : null;
+      const clinic = await tx.clinic.findUniqueOrThrow({
+        where: { id: currentTenant().clinicId },
+        select: { name: true, ruc: true },
+      });
+      const member = row.memberId
+        ? await tx.clinicMembership.findFirst({
+            where: { id: row.memberId },
+            select: { user: { select: { fullName: true } } },
+          })
+        : null;
       let assessment = null;
-      const assessmentId = kind === 'QUOTE' && (row.data as PracticeData['QUOTE']).facialAssessmentId;
+      const assessmentId =
+        kind === 'QUOTE' && (row.data as PracticeData['QUOTE']).facialAssessmentId;
       if (assessmentId && row.patientId) {
         const ctx = currentTenant();
         const clinical = effectiveGrant(ctx.role, 'patient:read_clinical', ctx.permissionsOverride);
-        const allowed = clinical && (clinical.scope !== 'ASSIGNED' || await tx.practiceRecord.findFirst({ where: { memberId: ctx.membershipId, patientId: row.patientId, kind: { in: ['REFERRAL','APPOINTMENT'] }, deletedAt: null } }));
-        if (allowed) assessment = await tx.clinicalArtifact.findFirst({ where: { id: assessmentId, patientId: row.patientId, kind: 'FACIAL' }, select: { details: true, createdAt: true } });
+        const allowed =
+          clinical &&
+          (clinical.scope !== 'ASSIGNED' ||
+            (await tx.practiceRecord.findFirst({
+              where: {
+                memberId: ctx.membershipId,
+                patientId: row.patientId,
+                kind: { in: ['REFERRAL', 'APPOINTMENT'] },
+                deletedAt: null,
+              },
+            })));
+        if (allowed)
+          assessment = await tx.clinicalArtifact.findFirst({
+            where: { id: assessmentId, patientId: row.patientId, kind: 'FACIAL' },
+            select: { details: true, createdAt: true },
+          });
       }
-      await this.audit.record(tx, { action: 'EXPORT', entity: `practice.${kind}`, entityId: id, patientId: row.patientId, diff: { version: row.version } });
-      return { record: row, clinic, assessment, recipient: patient ? `${patient.firstName} ${patient.lastName}` : member?.user.fullName ?? '' };
+      await this.audit.record(tx, {
+        action: 'EXPORT',
+        entity: `practice.${kind}`,
+        entityId: id,
+        patientId: row.patientId,
+        diff: { version: row.version },
+      });
+      return {
+        record: row,
+        clinic,
+        assessment,
+        recipient: patient
+          ? `${patient.firstName} ${patient.lastName}`
+          : (member?.user.fullName ?? ''),
+      };
     });
   }
 }
 
-@Module({ controllers: [PracticeController, ClinicalArtifactsController], providers: [AssistantService] })
+@Module({
+  controllers: [PracticeController, ClinicalArtifactsController],
+  providers: [AssistantService],
+})
 export class PracticeModule {}

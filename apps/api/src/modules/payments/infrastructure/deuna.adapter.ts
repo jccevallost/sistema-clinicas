@@ -51,7 +51,9 @@ export class DeunaAdapter implements QrPaymentProvider {
 
   constructor(private readonly cfg: DeunaConfig) {
     if (!cfg.privateKey || !cfg.publicKey || !cfg.storeCode) {
-      throw new Error('Deuna: faltan credenciales (llave privada, llave pública y store code). Ver docs/integraciones/DEUNA.md.');
+      throw new Error(
+        'Deuna: faltan credenciales (llave privada, llave pública y store code). Ver docs/integraciones/DEUNA.md.',
+      );
     }
     this.base = DEUNA_BASE_URL[cfg.environment];
     this.http = cfg.fetchImpl ?? fetch;
@@ -102,8 +104,13 @@ export class DeunaAdapter implements QrPaymentProvider {
       },
       body: JSON.stringify(this.buildOrder(input)),
     });
-    const body = (await safeJson(res)) as { order_token?: string; token?: string; order?: { token?: string } } | null;
-    if (!res.ok) throw new DeunaError(`Deuna rechazó la orden (HTTP ${res.status})`, res.status, body);
+    const body = (await safeJson(res)) as {
+      order_token?: string;
+      token?: string;
+      order?: { token?: string };
+    } | null;
+    if (!res.ok)
+      throw new DeunaError(`Deuna rechazó la orden (HTTP ${res.status})`, res.status, body);
     const orderToken = body?.order_token ?? body?.order?.token ?? body?.token;
     if (!orderToken) throw new DeunaError('Deuna no devolvió order_token', res.status, body);
     return {
@@ -126,7 +133,8 @@ export class DeunaAdapter implements QrPaymentProvider {
       headers: { 'X-Api-Key': this.cfg.privateKey },
     });
     const body = await safeJson(res);
-    if (!res.ok) throw new DeunaError(`Deuna no respondió el estado (HTTP ${res.status})`, res.status, body);
+    if (!res.ok)
+      throw new DeunaError(`Deuna no respondió el estado (HTTP ${res.status})`, res.status, body);
     const raw = extractPaymentStatus(body);
     return { providerReference: orderToken, status: mapDeunaPaymentStatus(raw), rawStatus: raw };
   }
@@ -146,7 +154,9 @@ export class DeunaAdapter implements QrPaymentProvider {
 }
 
 export function parseDeunaWebhook(rawBody: Buffer): QrWebhookEvent {
-  const body = JSON.parse(rawBody.toString('utf8')) as { order?: { token?: string; order_id?: string } };
+  const body = JSON.parse(rawBody.toString('utf8')) as {
+    order?: { token?: string; order_id?: string };
+  };
   const token = body.order?.token;
   if (!token) throw new Error('Webhook de Deuna sin order.token');
   const raw = extractPaymentStatus(body);
@@ -161,7 +171,10 @@ export function parseDeunaWebhook(rawBody: Buffer): QrWebhookEvent {
 
 /** La autoridad es order.payment.data.status (o payment.data.status si viene sin envolver). */
 function extractPaymentStatus(body: unknown): string | null {
-  const b = body as { order?: { payment?: { data?: { status?: string } } }; payment?: { data?: { status?: string } } } | null;
+  const b = body as {
+    order?: { payment?: { data?: { status?: string } } };
+    payment?: { data?: { status?: string } };
+  } | null;
   return b?.order?.payment?.data?.status ?? b?.payment?.data?.status ?? null;
 }
 
@@ -179,7 +192,11 @@ async function safeJson(res: Response): Promise<unknown> {
 }
 
 export class DeunaError extends Error {
-  constructor(message: string, readonly httpStatus: number, readonly body: unknown) {
+  constructor(
+    message: string,
+    readonly httpStatus: number,
+    readonly body: unknown,
+  ) {
     super(message);
   }
 }

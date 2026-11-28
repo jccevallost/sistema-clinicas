@@ -17,7 +17,10 @@ export type Gs1Result = {
 };
 
 export class BarcodeError extends Error {
-  constructor(message: string, readonly position?: number) {
+  constructor(
+    message: string,
+    readonly position?: number,
+  ) {
     super(message);
     this.name = 'BarcodeError';
   }
@@ -47,8 +50,15 @@ const AIS: Record<string, AiSpec> = {
   '250': { max: 30 },
   '7003': { fixed: 10 },
   '90': { max: 30 },
-  '91': { max: 90 }, '92': { max: 90 }, '93': { max: 90 }, '94': { max: 90 }, '95': { max: 90 },
-  '96': { max: 90 }, '97': { max: 90 }, '98': { max: 90 }, '99': { max: 90 },
+  '91': { max: 90 },
+  '92': { max: 90 },
+  '93': { max: 90 },
+  '94': { max: 90 },
+  '95': { max: 90 },
+  '96': { max: 90 },
+  '97': { max: 90 },
+  '98': { max: 90 },
+  '99': { max: 90 },
 };
 
 const GS = '\u001d';
@@ -82,7 +92,8 @@ export function gs1Date(yymmdd: string, reference = new Date()): string {
   const refYear = reference.getUTCFullYear();
   const refCentury = Math.floor(refYear / 100) * 100;
   const diff = yy - (refYear % 100);
-  const year = diff >= 51 ? refCentury - 100 + yy : diff <= -50 ? refCentury + 100 + yy : refCentury + yy;
+  const year =
+    diff >= 51 ? refCentury - 100 + yy : diff <= -50 ? refCentury + 100 + yy : refCentury + yy;
   const lastDay = new Date(Date.UTC(year, mm, 0)).getUTCDate();
   if (dd === 0) dd = lastDay;
   if (dd > lastDay) throw new BarcodeError(`Día inválido en fecha GS1: ${yymmdd}`);
@@ -101,11 +112,13 @@ function parseParenthesized(s: string): Array<[string, string]> {
   let m: RegExpExecArray | null;
   let consumed = 0;
   while ((m = re.exec(s))) {
-    if (m.index !== consumed) throw new BarcodeError('Texto fuera de un identificador de aplicación', consumed);
+    if (m.index !== consumed)
+      throw new BarcodeError('Texto fuera de un identificador de aplicación', consumed);
     out.push([m[1]!, m[2]!.replace(new RegExp(GS, 'g'), '')]);
     consumed = re.lastIndex;
   }
-  if (consumed !== s.length || out.length === 0) throw new BarcodeError('Formato GS1 entre paréntesis inválido', consumed);
+  if (consumed !== s.length || out.length === 0)
+    throw new BarcodeError('Formato GS1 entre paréntesis inválido', consumed);
   return out;
 }
 
@@ -113,14 +126,19 @@ function parseRaw(s: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   let i = 0;
   while (i < s.length) {
-    if (s[i] === GS) { i++; continue; }
-    const ai = [2, 3, 4].map(n => s.slice(i, i + n)).find(c => AIS[c]);
-    if (!ai) throw new BarcodeError(`Identificador de aplicación desconocido en la posición ${i}`, i);
+    if (s[i] === GS) {
+      i++;
+      continue;
+    }
+    const ai = [2, 3, 4].map((n) => s.slice(i, i + n)).find((c) => AIS[c]);
+    if (!ai)
+      throw new BarcodeError(`Identificador de aplicación desconocido en la posición ${i}`, i);
     const spec = AIS[ai]!;
     const start = i + ai.length;
     if (spec.fixed) {
       const value = s.slice(start, start + spec.fixed);
-      if (value.length !== spec.fixed || value.includes(GS)) throw new BarcodeError(`AI (${ai}) incompleto`, start);
+      if (value.length !== spec.fixed || value.includes(GS))
+        throw new BarcodeError(`AI (${ai}) incompleto`, start);
       out.push([ai, value]);
       i = start + spec.fixed;
     } else {
@@ -134,7 +152,10 @@ function parseRaw(s: string): Array<[string, string]> {
   return out;
 }
 
-export function parseGs1(raw: string, opts: { reference?: Date; gsAliases?: string[] } = {}): Gs1Result {
+export function parseGs1(
+  raw: string,
+  opts: { reference?: Date; gsAliases?: string[] } = {},
+): Gs1Result {
   const s = normalize(raw, opts.gsAliases ?? DEFAULT_GS_ALIASES);
   if (!s) throw new BarcodeError('Código vacío');
   const pairs = s.startsWith('(') ? parseParenthesized(s) : parseRaw(s);
@@ -142,13 +163,16 @@ export function parseGs1(raw: string, opts: { reference?: Date; gsAliases?: stri
   for (const [ai, value] of pairs) {
     const spec = AIS[ai];
     if (!spec) throw new BarcodeError(`Identificador de aplicación no soportado: (${ai})`);
-    if (spec.fixed && value.length !== spec.fixed) throw new BarcodeError(`AI (${ai}) debe tener ${spec.fixed} caracteres`);
-    if (spec.max && value.length > spec.max) throw new BarcodeError(`AI (${ai}) excede ${spec.max} caracteres`);
+    if (spec.fixed && value.length !== spec.fixed)
+      throw new BarcodeError(`AI (${ai}) debe tener ${spec.fixed} caracteres`);
+    if (spec.max && value.length > spec.max)
+      throw new BarcodeError(`AI (${ai}) excede ${spec.max} caracteres`);
     if (ais[ai] !== undefined) throw new BarcodeError(`AI (${ai}) repetido`);
     ais[ai] = value;
   }
   const gtin = ais['01'] ?? null;
-  if (gtin && !gs1CheckDigitValid(gtin)) throw new BarcodeError(`GTIN con dígito de control inválido: ${gtin}`);
+  if (gtin && !gs1CheckDigitValid(gtin))
+    throw new BarcodeError(`GTIN con dígito de control inválido: ${gtin}`);
   return {
     kind: 'GS1',
     gtin,

@@ -24,30 +24,42 @@ export const facePaths = [
   'M 128 185 C 120 191 117 200 117 207 M 173 185 C 181 191 184 200 184 207 M 136 235 C 146 238 155 238 165 235',
 ];
 export const zoneLocations: Record<FacialZone, [number, number]> = {
-  FOREHEAD: [150, 96], EYES: [117, 131], NOSE: [151, 167], CHEEKS: [198, 167],
-  LIPS: [129, 196], SMILE: [171, 209], CHIN: [151, 242], JAW: [95, 212],
+  FOREHEAD: [150, 96],
+  EYES: [117, 131],
+  NOSE: [151, 167],
+  CHEEKS: [198, 167],
+  LIPS: [129, 196],
+  SMILE: [171, 209],
+  CHIN: [151, 242],
+  JAW: [95, 212],
 };
 const zoneKeys = Object.keys(FACIAL_ZONES) as FacialZone[];
 export const zoneNumber = (zone: FacialZone) => zoneKeys.indexOf(zone) + 1;
 
 export function svgForFace(findings: FacialAssessment['findings']) {
-  const paths = facePaths.map(d => `<path d="${d}"/>`).join('');
-  const markers = findings.map(({ zone }) => {
-    const [x,y] = zoneLocations[zone];
-    return `<circle cx="${x}" cy="${y}" r="8" fill="#12645d"/><text x="${x}" y="${y + 3}" text-anchor="middle" font-family="Arial" font-size="9" fill="white">${zoneNumber(zone)}</text>`;
-  }).join('');
+  const paths = facePaths.map((d) => `<path d="${d}"/>`).join('');
+  const markers = findings
+    .map(({ zone }) => {
+      const [x, y] = zoneLocations[zone];
+      return `<circle cx="${x}" cy="${y}" r="8" fill="#12645d"/><text x="${x}" y="${y + 3}" text-anchor="middle" font-family="Arial" font-size="9" fill="white">${zoneNumber(zone)}</text>`;
+    })
+    .join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 305" width="300" height="305"><rect width="300" height="305" fill="#fafcfb"/><g fill="none" stroke="#485e57" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</g>${markers}</svg>`;
 }
 
 // Paths use only absolute M, L, C and Z, which map directly to PDF path operators.
 export function pdfFace(findings: FacialAssessment['findings']) {
-  const path = (d: string) => [...d.matchAll(/([MLCZ])([^MLCZ]*)/g)].map(([,op,coords]) =>
-    `${coords!.trim()} ${({ M: 'm', L: 'l', C: 'c', Z: 'h' })[op!]}`).join('\n');
-  const outline = facePaths.map(d => `${path(d)} S`).join('\n');
-  const markers = findings.map(({ zone }) => {
-    const [x,y] = zoneLocations[zone];
-    return `0.07 0.39 0.36 rg ${x - 7} ${y - 7} 14 14 re f 1 1 1 rg BT /F1 9 Tf 1 0 0 -1 ${x - 2.5} ${y + 3} Tm (${zoneNumber(zone)}) Tj ET`;
-  }).join('\n');
+  const path = (d: string) =>
+    [...d.matchAll(/([MLCZ])([^MLCZ]*)/g)]
+      .map(([, op, coords]) => `${coords!.trim()} ${{ M: 'm', L: 'l', C: 'c', Z: 'h' }[op!]}`)
+      .join('\n');
+  const outline = facePaths.map((d) => `${path(d)} S`).join('\n');
+  const markers = findings
+    .map(({ zone }) => {
+      const [x, y] = zoneLocations[zone];
+      return `0.07 0.39 0.36 rg ${x - 7} ${y - 7} 14 14 re f 1 1 1 rg BT /F1 9 Tf 1 0 0 -1 ${x - 2.5} ${y + 3} Tm (${zoneNumber(zone)}) Tj ET`;
+    })
+    .join('\n');
   return `q 1.15 0 0 -1.15 124 730 cm 0.28 0.37 0.34 RG 1.5 w 1 J 1 j\n${outline}\n${markers}\nQ`;
 }
 
@@ -64,8 +76,10 @@ export async function facePng(findings: FacialAssessment['findings']): Promise<U
     const context = canvas.getContext('2d');
     if (!context) throw new Error('No se pudo preparar el esquema facial.');
     context.drawImage(image, 0, 0, 600, 610);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw new Error('No se pudo incorporar el esquema al documento.');
     return new Uint8Array(await blob.arrayBuffer());
-  } finally { URL.revokeObjectURL(url); }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

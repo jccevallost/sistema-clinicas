@@ -26,13 +26,22 @@ export class SimulatedQrAdapter implements QrPaymentProvider {
     const cents = toMinorUnits(input.amount);
     const token = `sim_${randomUUID()}`;
     this.orders.set(token, { status: 'pending', orderId: input.paymentId, cents });
-    return { provider: 'SIMULATOR', providerReference: token, status: 'PENDING', display: { kind: 'simulated-qr', payload: `SIMULADOR-DEUNA:${token}:${cents}` } };
+    return {
+      provider: 'SIMULATOR',
+      providerReference: token,
+      status: 'PENDING',
+      display: { kind: 'simulated-qr', payload: `SIMULADOR-DEUNA:${token}:${cents}` },
+    };
   }
 
   async getStatus(token: string): Promise<QrStatus> {
     const order = this.orders.get(token);
     if (!order) throw new Error('Orden simulada inexistente');
-    return { providerReference: token, status: mapDeunaPaymentStatus(order.status), rawStatus: order.status };
+    return {
+      providerReference: token,
+      status: mapDeunaPaymentStatus(order.status),
+      rawStatus: order.status,
+    };
   }
 
   /** Para la demo: "el paciente pagó". Devuelve el webhook firmado que enviaría DEUNA. */
@@ -40,8 +49,22 @@ export class SimulatedQrAdapter implements QrPaymentProvider {
     const order = this.orders.get(token);
     if (!order) throw new Error('Orden simulada inexistente');
     order.status = status;
-    const body = Buffer.from(JSON.stringify({ order: { token, order_id: order.orderId, status: 'succeeded', currency: 'USD', total_amount: order.cents, payment: { data: { status, processor: 'deuna_wallet' } } } }));
-    return { body, headers: { 'x-signature': createHmac('sha256', this.secret).update(body).digest('base64') } };
+    const body = Buffer.from(
+      JSON.stringify({
+        order: {
+          token,
+          order_id: order.orderId,
+          status: 'succeeded',
+          currency: 'USD',
+          total_amount: order.cents,
+          payment: { data: { status, processor: 'deuna_wallet' } },
+        },
+      }),
+    );
+    return {
+      body,
+      headers: { 'x-signature': createHmac('sha256', this.secret).update(body).digest('base64') },
+    };
   }
 
   verifyWebhook(rawBody: Buffer, headers: WebhookHeaders): boolean {

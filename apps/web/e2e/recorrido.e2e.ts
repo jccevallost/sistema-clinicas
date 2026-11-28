@@ -9,11 +9,19 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURE, ROOT } from './env';
 
-const fx = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { tag: string; password: string; emails: { owner: string; reception: string; specialist: string } };
+const fx = JSON.parse(readFileSync(FIXTURE, 'utf8')) as {
+  tag: string;
+  password: string;
+  emails: { owner: string; reception: string; specialist: string };
+};
 const SHOTS = join(ROOT, '.local', 'recorrido');
 mkdirSync(SHOTS, { recursive: true });
 let n = 0;
-const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, `${String(++n).padStart(2, '0')}-${name}.png`), fullPage: true });
+const shot = (page: Page, name: string) =>
+  page.screenshot({
+    path: join(SHOTS, `${String(++n).padStart(2, '0')}-${name}.png`),
+    fullPage: true,
+  });
 
 async function login(page: Page, email: string) {
   await page.goto('/login');
@@ -22,7 +30,8 @@ async function login(page: Page, email: string) {
   await page.getByRole('button', { name: 'Ingresar' }).click();
 }
 
-const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Menú principal' }).getByRole('link', { name });
+const nav = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Menú principal' }).getByRole('link', { name });
 
 test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   await test.step('1. Login: la marca New Era solo aparece aquí y en "Acerca de"', async () => {
@@ -34,14 +43,23 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   await test.step('2. La Dueña entra directo (2FA opcional por ahora) y ve todo el menú', async () => {
     await login(page, fx.emails.owner);
     await expect(page.getByRole('heading', { name: 'Mi día' })).toBeVisible();
-    for (const item of ['Pacientes', 'Equipo y roles', 'Clínica y módulos', 'Cobro con Deuna', 'Auditoría']) await expect(nav(page, item)).toBeVisible();
+    for (const item of [
+      'Pacientes',
+      'Equipo y roles',
+      'Clínica y módulos',
+      'Cobro con Deuna',
+      'Auditoría',
+    ])
+      await expect(nav(page, item)).toBeVisible();
     await shot(page, 'dueña-acceso-total');
   });
 
   await test.step('3. Seguridad: la verificación en dos pasos queda disponible como opción', async () => {
     await nav(page, 'Seguridad (2FA)').click();
     await expect(page.getByText('Opcional; recomendada para el Dueño')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Activar verificación en dos pasos' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Activar verificación en dos pasos' }),
+    ).toBeVisible();
     await shot(page, 'seguridad-2fa-opcional');
   });
 
@@ -157,7 +175,9 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
     // Intento de saltarse la pantalla: pedir las alertas directo a la API con la sesión de recepción.
     const patientId = page.url().split('/').pop()!;
     const { accessToken } = await (await page.request.post('/api/v1/auth/refresh')).json();
-    const denied = await page.request.get(`/api/v1/patients/${patientId}/alerts`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    const denied = await page.request.get(`/api/v1/patients/${patientId}/alerts`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
     expect(denied.status()).toBe(403);
     expect((await denied.json()).code).toBe('FORBIDDEN');
   });
@@ -171,7 +191,9 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
     await selector.selectOption({ label: 'Clínica Visual Valle · Especialista itinerante' });
     await expect(page.locator('.clinic-brand strong')).toHaveText('Clínica Visual Valle');
     await nav(page, 'Pacientes').click();
-    await expect(page.getByText('solo verá los pacientes con citas o interconsultas asignadas')).toBeVisible();
+    await expect(
+      page.getByText('solo verá los pacientes con citas o interconsultas asignadas'),
+    ).toBeVisible();
     await shot(page, 'especialista-otra-clinica');
   });
 

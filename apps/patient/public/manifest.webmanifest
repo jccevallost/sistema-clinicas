@@ -1,1 +1,10 @@
-{ "name": "Portal del paciente", "short_name": "Portal", "lang": "es-EC", "display": "standalone", "start_url": "/", "background_color": "#f6f8fb", "theme_color": "#0b5fa5", "icons": [] }
+{
+  "name": "Portal del paciente",
+  "short_name": "Portal",
+  "lang": "es-EC",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0b5fa5",
+  "icons": []
+}

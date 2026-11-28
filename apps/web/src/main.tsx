@@ -18,40 +18,82 @@ import { Security } from './pages/Security';
 import { Team } from './pages/Team';
 import { Tools } from './pages/Tools';
 
-const Marketing = lazy(() => import('./pages/Marketing').then(m => ({ default: m.Marketing })));
-const Operations = lazy(() => import('./pages/Operations').then(m => ({ default: m.Operations })));
-const ContactCenter = lazy(() => import('./pages/ContactCenter').then(m => ({ default: m.ContactCenter })));
-const OnlineBooking = lazy(() => import('./pages/OnlineBooking').then(m => ({ default: m.OnlineBooking })));
-const QuickConsult = lazy(() => import('./pages/QuickConsult').then(m => ({ default: m.QuickConsult })));
-const Agenda = lazy(() => import('./pages/Agenda').then(m => ({ default: m.Agenda })));
-const Assistant = lazy(() => import('./pages/Assistant').then(m => ({ default: m.Assistant })));
-const Quotes = lazy(() => import('./pages/Quotes').then(m => ({ default: m.Quotes })));
-const Referrals = lazy(() => import('./pages/ClinicalOperations').then(m => ({ default: m.Referrals })));
-const Traceability = lazy(() => import('./pages/ClinicalOperations').then(m => ({ default: m.Traceability })));
-const Personnel = lazy(() => import('./pages/Personnel').then(m => ({ default: m.Personnel })));
-const Payroll = lazy(() => import('./pages/Personnel').then(m => ({ default: m.Payroll })));
-const PatientDetail = lazy(() => import('./pages/PatientDetail').then(m => ({ default: m.PatientDetail })));
+const Marketing = lazy(() => import('./pages/Marketing').then((m) => ({ default: m.Marketing })));
+const Operations = lazy(() =>
+  import('./pages/Operations').then((m) => ({ default: m.Operations })),
+);
+const ContactCenter = lazy(() =>
+  import('./pages/ContactCenter').then((m) => ({ default: m.ContactCenter })),
+);
+const OnlineBooking = lazy(() =>
+  import('./pages/OnlineBooking').then((m) => ({ default: m.OnlineBooking })),
+);
+const QuickConsult = lazy(() =>
+  import('./pages/QuickConsult').then((m) => ({ default: m.QuickConsult })),
+);
+const Agenda = lazy(() => import('./pages/Agenda').then((m) => ({ default: m.Agenda })));
+const Assistant = lazy(() => import('./pages/Assistant').then((m) => ({ default: m.Assistant })));
+const Quotes = lazy(() => import('./pages/Quotes').then((m) => ({ default: m.Quotes })));
+const Referrals = lazy(() =>
+  import('./pages/ClinicalOperations').then((m) => ({ default: m.Referrals })),
+);
+const Traceability = lazy(() =>
+  import('./pages/ClinicalOperations').then((m) => ({ default: m.Traceability })),
+);
+const Personnel = lazy(() => import('./pages/Personnel').then((m) => ({ default: m.Personnel })));
+const Payroll = lazy(() => import('./pages/Personnel').then((m) => ({ default: m.Payroll })));
+const PatientDetail = lazy(() =>
+  import('./pages/PatientDetail').then((m) => ({ default: m.PatientDetail })),
+);
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+});
 
 function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  useEffect(() => { if (!navigator.onLine && location.pathname === '/consulta-rapida') setSession(null); else void refresh().then(setSession); }, []);
-  const actions = useMemo(() => ({
-    logout: () => {
-      void api('/auth/logout', { method: 'POST' }).catch(() => undefined);
-      setAccessToken(null);
-      setSession(null);
-      queryClient.clear();
-    },
-    onNewToken: async () => { await queryClient.invalidateQueries(); },
-  }), []);
+  useEffect(() => {
+    if (!navigator.onLine && location.pathname === '/consulta-rapida') setSession(null);
+    else void refresh().then(setSession);
+  }, []);
+  const actions = useMemo(
+    () => ({
+      logout: () => {
+        void api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+        setAccessToken(null);
+        setSession(null);
+        queryClient.clear();
+      },
+      onNewToken: async () => {
+        await queryClient.invalidateQueries();
+      },
+    }),
+    [],
+  );
   if (session === undefined) return <p style={{ padding: 16 }}>Cargando…</p>;
   if (!session) {
     return (
       <Routes>
-        {(!navigator.onLine || refreshUnavailable) && <Route path="/consulta-rapida" element={<main className="content"><Suspense fallback={<p>Abriendo consulta local…</p>}><QuickConsult offlineOnly /></Suspense></main>} />}
-        <Route path="/acerca" element={<main style={{ padding: 16 }}><About /></main>} />
+        {(!navigator.onLine || refreshUnavailable) && (
+          <Route
+            path="/consulta-rapida"
+            element={
+              <main className="content">
+                <Suspense fallback={<p>Abriendo consulta local…</p>}>
+                  <QuickConsult offlineOnly />
+                </Suspense>
+              </main>
+            }
+          />
+        )}
+        <Route
+          path="/acerca"
+          element={
+            <main style={{ padding: 16 }}>
+              <About />
+            </main>
+          }
+        />
         <Route path="*" element={<Login onSession={setSession} />} />
       </Routes>
     );
@@ -59,7 +101,10 @@ function App() {
   return (
     <SessionActions.Provider value={actions}>
       <Routes>
-        <Route path="/login" element={<Navigate to={session.mfaPending ? '/seguridad' : '/'} replace />} />
+        <Route
+          path="/login"
+          element={<Navigate to={session.mfaPending ? '/seguridad' : '/'} replace />}
+        />
         <Route element={<Layout />}>
           <Route index element={<MyDay />} />
           <Route path="consulta-rapida" element={<QuickConsult />} />
@@ -90,5 +135,21 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><QueryClientProvider client={queryClient}><BrowserRouter><Routes><Route path="/reservar/:clinicId" element={<Suspense fallback={<p>Cargando agenda…</p>}><OnlineBooking /></Suspense>}/><Route path="*" element={<App />}/></Routes></BrowserRouter></QueryClientProvider></StrictMode>,
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/reservar/:clinicId"
+            element={
+              <Suspense fallback={<p>Cargando agenda…</p>}>
+                <OnlineBooking />
+              </Suspense>
+            }
+          />
+          <Route path="*" element={<App />} />
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
+  </StrictMode>,
 );

@@ -9,18 +9,30 @@ import type { Role } from './enums.js';
  * Cada clínica puede sobrescribir con `clinic_memberships.permissions_override`.
  */
 export const PERMISSIONS = [
-  'schedule:read', 'schedule:write',
-  'patient:read_demographics', 'patient:read_clinical', 'patient:write',
+  'schedule:read',
+  'schedule:write',
+  'patient:read_demographics',
+  'patient:read_clinical',
+  'patient:write',
   'clinical:write',
-  'quote:write', 'quote:discount',
-  'plan:write', 'phase:assign', 'plan:override',
+  'quote:write',
+  'quote:discount',
+  'plan:write',
+  'phase:assign',
+  'plan:override',
   'checklist:confirm',
   'traceability:write',
-  'billing:collect', 'billing:refund', 'cash:close',
+  'billing:collect',
+  'billing:refund',
+  'cash:close',
   'commissions:read',
   'reports:financial',
-  'config:clinic', 'config:users', 'config:catalog', 'config:templates',
-  'audit:read', 'export:clinic',
+  'config:clinic',
+  'config:users',
+  'config:catalog',
+  'config:templates',
+  'audit:read',
+  'export:clinic',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -36,40 +48,58 @@ const assigned: Grant = { scope: 'ASSIGNED' };
 export const DEFAULT_PROFESSIONAL_DISCOUNT_PCT = 10;
 
 export const ROLE_MATRIX: Record<Role, Matrix> = {
-  OWNER: Object.fromEntries(PERMISSIONS.map(p => [p, all])) as Matrix,
+  OWNER: Object.fromEntries(PERMISSIONS.map((p) => [p, all])) as Matrix,
   DENTIST: {
-    'schedule:read': own, 'schedule:write': own,
-    'patient:read_demographics': all, 'patient:read_clinical': all, 'patient:write': all,
+    'schedule:read': own,
+    'schedule:write': own,
+    'patient:read_demographics': all,
+    'patient:read_clinical': all,
+    'patient:write': all,
     'clinical:write': all,
-    'quote:write': all, 'quote:discount': { scope: 'ALL', maxDiscountPct: DEFAULT_PROFESSIONAL_DISCOUNT_PCT },
-    'plan:write': all, 'phase:assign': all,
-    'checklist:confirm': all, 'traceability:write': all,
+    'quote:write': all,
+    'quote:discount': { scope: 'ALL', maxDiscountPct: DEFAULT_PROFESSIONAL_DISCOUNT_PCT },
+    'plan:write': all,
+    'phase:assign': all,
+    'checklist:confirm': all,
+    'traceability:write': all,
     'commissions:read': own,
   },
   SPECIALIST: {
-    'schedule:read': own, 'schedule:write': own,
-    'patient:read_demographics': assigned, 'patient:read_clinical': assigned,
+    'schedule:read': own,
+    'schedule:write': own,
+    'patient:read_demographics': assigned,
+    'patient:read_clinical': assigned,
     'clinical:write': assigned,
-    'quote:write': assigned, 'quote:discount': { scope: 'ASSIGNED', maxDiscountPct: DEFAULT_PROFESSIONAL_DISCOUNT_PCT },
-    'plan:write': assigned, 'phase:assign': assigned,
-    'checklist:confirm': all, 'traceability:write': all,
+    'quote:write': assigned,
+    'quote:discount': { scope: 'ASSIGNED', maxDiscountPct: DEFAULT_PROFESSIONAL_DISCOUNT_PCT },
+    'plan:write': assigned,
+    'phase:assign': assigned,
+    'checklist:confirm': all,
+    'traceability:write': all,
     'commissions:read': own,
   },
   RECEPTION: {
-    'schedule:read': all, 'schedule:write': all,
-    'patient:read_demographics': all, 'patient:write': all,
+    'schedule:read': all,
+    'schedule:write': all,
+    'patient:read_demographics': all,
+    'patient:write': all,
     'quote:write': all,
-    'billing:collect': all, 'cash:close': all,
+    'billing:collect': all,
+    'cash:close': all,
   },
   ASSISTANT: {
     'schedule:read': all,
     'patient:read_demographics': all,
-    'checklist:confirm': all, 'traceability:write': all,
+    'checklist:confirm': all,
+    'traceability:write': all,
   },
   ACCOUNTANT: {
     'patient:read_demographics': all,
-    'billing:collect': all, 'billing:refund': all, 'cash:close': all,
-    'commissions:read': all, 'reports:financial': all,
+    'billing:collect': all,
+    'billing:refund': all,
+    'cash:close': all,
+    'commissions:read': all,
+    'reports:financial': all,
   },
   LAB_EXTERNAL: {},
   PATIENT: {},
@@ -78,20 +108,33 @@ export const ROLE_MATRIX: Record<Role, Matrix> = {
 /** Sobrescritura por clínica: { "grant": {"reports:financial": {"scope":"ALL"}}, "revoke": ["quote:discount"] } */
 export type PermissionOverride = { grant?: Matrix; revoke?: Permission[] };
 
-export function effectiveGrant(role: Role, permission: Permission, override?: PermissionOverride | null): Grant | null {
+export function effectiveGrant(
+  role: Role,
+  permission: Permission,
+  override?: PermissionOverride | null,
+): Grant | null {
   if (override?.revoke?.includes(permission)) return null;
   return override?.grant?.[permission] ?? ROLE_MATRIX[role][permission] ?? null;
 }
 
-export function hasPermission(role: Role, permission: Permission, override?: PermissionOverride | null): boolean {
+export function hasPermission(
+  role: Role,
+  permission: Permission,
+  override?: PermissionOverride | null,
+): boolean {
   return effectiveGrant(role, permission, override) !== null;
 }
 
 /** ¿Puede aplicar este descuento? Sin límite definido = sin tope (Dueño). */
-export function canApplyDiscount(role: Role, pct: number, override?: PermissionOverride | null): boolean {
+export function canApplyDiscount(
+  role: Role,
+  pct: number,
+  override?: PermissionOverride | null,
+): boolean {
   const g = effectiveGrant(role, 'quote:discount', override);
   if (!g) return pct === 0;
   return g.maxDiscountPct === undefined || pct <= g.maxDiscountPct;
 }
 
-export const isPermission = (value: string): value is Permission => (PERMISSIONS as readonly string[]).includes(value);
+export const isPermission = (value: string): value is Permission =>
+  (PERMISSIONS as readonly string[]).includes(value);

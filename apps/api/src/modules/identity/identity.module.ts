@@ -11,7 +11,12 @@ import { TokenService } from './token.service';
 
 @Module({
   imports: [
-    JwtModule.registerAsync({ inject: [ConfigService], useFactory: (c: ConfigService<Env, true>) => ({ secret: c.get('JWT_SECRET', { infer: true }) }) }),
+    JwtModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (c: ConfigService<Env, true>) => ({
+        secret: c.get('JWT_SECRET', { infer: true }),
+      }),
+    }),
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
   ],
   controllers: [AuthController],

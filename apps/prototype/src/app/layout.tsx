@@ -11,5 +11,13 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="es"><body><AppointmentsProvider><Shell>{children}</Shell></AppointmentsProvider></body></html>;
+  return (
+    <html lang="es">
+      <body>
+        <AppointmentsProvider>
+          <Shell>{children}</Shell>
+        </AppointmentsProvider>
+      </body>
+    </html>
+  );
 }

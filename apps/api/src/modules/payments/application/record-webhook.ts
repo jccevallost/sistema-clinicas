@@ -5,7 +5,12 @@ import type { QrPaymentProvider, QrWebhookEvent, WebhookHeaders } from '../domai
  * Verifica la firma y guarda el evento en webhook_events (UNIQUE provider+external_id → idempotente).
  * Lo usan el webhook real de Deuna y el botón de demostración del simulador: mismo camino, mismas reglas.
  */
-export async function recordQrWebhook(prisma: PrismaService, provider: QrPaymentProvider, raw: Buffer, headers: WebhookHeaders): Promise<{ event: QrWebhookEvent; duplicate: boolean } | null> {
+export async function recordQrWebhook(
+  prisma: PrismaService,
+  provider: QrPaymentProvider,
+  raw: Buffer,
+  headers: WebhookHeaders,
+): Promise<{ event: QrWebhookEvent; duplicate: boolean } | null> {
   if (!provider.verifyWebhook(raw, headers)) return null;
   const event = provider.parseWebhook(raw);
   const inserted = await prisma.client.$executeRaw`

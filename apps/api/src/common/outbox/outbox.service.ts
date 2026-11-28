@@ -9,7 +9,12 @@ import { currentTenant } from '../tenancy/tenant-context';
  */
 @Injectable()
 export class OutboxService {
-  async publish(tx: Tx, type: DomainEventType, payload: Record<string, unknown>, clinicId = currentTenant().clinicId) {
+  async publish(
+    tx: Tx,
+    type: DomainEventType,
+    payload: Record<string, unknown>,
+    clinicId = currentTenant().clinicId,
+  ) {
     // createMany: INSERT sin RETURNING (dental_app no tiene SELECT sobre outbox_events).
     await tx.outboxEvent.createMany({ data: [{ clinicId, type, payload: payload as object }] });
   }

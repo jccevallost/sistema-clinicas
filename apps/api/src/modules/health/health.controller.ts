@@ -15,7 +15,10 @@ export class HealthController {
     try {
       await this.prisma.client.$queryRaw`SELECT 1`;
     } catch {
-      throw new ServiceUnavailableException({ code: 'DB_UNAVAILABLE', message: 'La base de datos no responde.' });
+      throw new ServiceUnavailableException({
+        code: 'DB_UNAVAILABLE',
+        message: 'La base de datos no responde.',
+      });
     }
     return { status: 'ok', time: new Date().toISOString() };
   }

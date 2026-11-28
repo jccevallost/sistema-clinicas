@@ -3,7 +3,10 @@
  * Puros, sin dependencias: se usan igual en la API, el worker y los formularios del panel.
  */
 
-const VALID_PROVINCES = new Set([...Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0')), '30']);
+const VALID_PROVINCES = new Set([
+  ...Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0')),
+  '30',
+]);
 
 export type IdValidation = { valid: true } | { valid: false; reason: string };
 
@@ -14,8 +17,10 @@ export type IdValidation = { valid: true } | { valid: false; reason: string };
 export function validateCedula(raw: string): IdValidation {
   const c = raw.replace(/\s|-/g, '');
   if (!/^\d{10}$/.test(c)) return { valid: false, reason: 'La cédula debe tener 10 dígitos' };
-  if (!VALID_PROVINCES.has(c.slice(0, 2))) return { valid: false, reason: 'Código de provincia inválido' };
-  if (Number(c[2]) >= 6) return { valid: false, reason: 'El tercer dígito de una cédula debe ser menor que 6' };
+  if (!VALID_PROVINCES.has(c.slice(0, 2)))
+    return { valid: false, reason: 'Código de provincia inválido' };
+  if (Number(c[2]) >= 6)
+    return { valid: false, reason: 'El tercer dígito de una cédula debe ser menor que 6' };
   let sum = 0;
   for (let i = 0; i < 9; i++) {
     let p = Number(c[i]) * (i % 2 === 0 ? 2 : 1);
@@ -23,13 +28,16 @@ export function validateCedula(raw: string): IdValidation {
     sum += p;
   }
   const check = (10 - (sum % 10)) % 10;
-  return check === Number(c[9]) ? { valid: true } : { valid: false, reason: 'Dígito verificador de la cédula inválido' };
+  return check === Number(c[9])
+    ? { valid: true }
+    : { valid: false, reason: 'Dígito verificador de la cédula inválido' };
 }
 
 export const isValidCedula = (c: string) => validateCedula(c).valid;
 
 export type RucType = 'NATURAL' | 'PUBLIC' | 'PRIVATE';
-export type RucValidation = { valid: true; type: RucType; checksumVerified: boolean } | { valid: false; reason: string };
+export type RucValidation =
+  { valid: true; type: RucType; checksumVerified: boolean } | { valid: false; reason: string };
 
 function mod11(digits: string, weights: number[]): number | null {
   const sum = weights.reduce((acc, w, i) => acc + w * Number(digits[i]), 0);
@@ -45,28 +53,38 @@ function mod11(digits: string, weights: number[]): number | null {
  * `strictSocietyChecksum: false` acepta sociedades cuyo verificador no cumple el módulo 11
  * (el SRI ha emitido RUC que no lo cumplen; ver DECISIONES D-040) y lo informa en `checksumVerified`.
  */
-export function validateRuc(raw: string, opts: { strictSocietyChecksum?: boolean } = {}): RucValidation {
+export function validateRuc(
+  raw: string,
+  opts: { strictSocietyChecksum?: boolean } = {},
+): RucValidation {
   const strict = opts.strictSocietyChecksum ?? true;
   const r = raw.replace(/\s|-/g, '');
   if (!/^\d{13}$/.test(r)) return { valid: false, reason: 'El RUC debe tener 13 dígitos' };
-  if (!VALID_PROVINCES.has(r.slice(0, 2))) return { valid: false, reason: 'Código de provincia inválido' };
+  if (!VALID_PROVINCES.has(r.slice(0, 2)))
+    return { valid: false, reason: 'Código de provincia inválido' };
   const third = Number(r[2]);
   if (third < 6) {
     const ced = validateCedula(r.slice(0, 10));
-    if (!ced.valid) return { valid: false, reason: `RUC de persona natural: ${ced.reason.toLowerCase()}` };
-    if (r.slice(10) === '000') return { valid: false, reason: 'El establecimiento del RUC no puede ser 000' };
+    if (!ced.valid)
+      return { valid: false, reason: `RUC de persona natural: ${ced.reason.toLowerCase()}` };
+    if (r.slice(10) === '000')
+      return { valid: false, reason: 'El establecimiento del RUC no puede ser 000' };
     return { valid: true, type: 'NATURAL', checksumVerified: true };
   }
   if (third === 6) {
-    if (r.slice(9) === '0000') return { valid: false, reason: 'El establecimiento del RUC no puede ser 0000' };
+    if (r.slice(9) === '0000')
+      return { valid: false, reason: 'El establecimiento del RUC no puede ser 0000' };
     const ok = mod11(r, [3, 2, 7, 6, 5, 4, 3, 2]) === Number(r[8]);
-    if (!ok && strict) return { valid: false, reason: 'Dígito verificador del RUC público inválido' };
+    if (!ok && strict)
+      return { valid: false, reason: 'Dígito verificador del RUC público inválido' };
     return { valid: true, type: 'PUBLIC', checksumVerified: ok };
   }
   if (third === 9) {
-    if (r.slice(10) === '000') return { valid: false, reason: 'El establecimiento del RUC no puede ser 000' };
+    if (r.slice(10) === '000')
+      return { valid: false, reason: 'El establecimiento del RUC no puede ser 000' };
     const ok = mod11(r, [4, 3, 2, 7, 6, 5, 4, 3, 2]) === Number(r[9]);
-    if (!ok && strict) return { valid: false, reason: 'Dígito verificador del RUC de sociedad inválido' };
+    if (!ok && strict)
+      return { valid: false, reason: 'Dígito verificador del RUC de sociedad inválido' };
     return { valid: true, type: 'PRIVATE', checksumVerified: ok };
   }
   return { valid: false, reason: 'Tercer dígito del RUC inválido (7 y 8 no se usan)' };

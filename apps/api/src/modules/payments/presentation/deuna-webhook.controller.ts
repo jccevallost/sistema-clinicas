@@ -1,9 +1,21 @@
-import { Controller, HttpCode, Inject, Logger, Post, Req, UnauthorizedException } from '@nestjs/common';
+import {
+  Controller,
+  HttpCode,
+  Inject,
+  Logger,
+  Post,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ApiExcludeEndpoint } from '@nestjs/swagger';
 import { Public } from '../../identity/decorators';
 import { PrismaService } from '../../../common/database/prisma.service';
 import { recordQrWebhook } from '../application/record-webhook';
-import { QR_PAYMENT_PROVIDER, type QrPaymentProvider, type WebhookHeaders } from '../domain/qr-payment.port';
+import {
+  QR_PAYMENT_PROVIDER,
+  type QrPaymentProvider,
+  type WebhookHeaders,
+} from '../domain/qr-payment.port';
 
 type RawRequest = { rawBody?: Buffer; headers: WebhookHeaders };
 
@@ -28,7 +40,9 @@ export class DeunaWebhookController {
   @HttpCode(200)
   @ApiExcludeEndpoint()
   async receive(@Req() req: RawRequest) {
-    const result = req.rawBody ? await recordQrWebhook(this.prisma, this.provider, req.rawBody, req.headers) : null;
+    const result = req.rawBody
+      ? await recordQrWebhook(this.prisma, this.provider, req.rawBody, req.headers)
+      : null;
     if (!result) {
       this.log.warn('Webhook de Deuna con firma inválida o sin cuerpo; descartado.');
       throw new UnauthorizedException({ code: 'INVALID_SIGNATURE', message: 'Firma inválida.' });

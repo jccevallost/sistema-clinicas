@@ -13,7 +13,10 @@ export type BarcodeResult = Gs1Result | HibcResult | Ean13Result;
  * - "(" o AI numérico con GS → GS1
  * - 13 dígitos → EAN-13 (el lote se ingresa a mano)
  */
-export function parseBarcode(raw: string, opts: { reference?: Date; gsAliases?: string[] } = {}): BarcodeResult {
+export function parseBarcode(
+  raw: string,
+  opts: { reference?: Date; gsAliases?: string[] } = {},
+): BarcodeResult {
   const s = raw.trim().replace(/^\](C1|d2|Q3|e0|E0|J1)/, '');
   if (s.startsWith('+') || s.startsWith('*+')) return parseHibc(raw);
   if (/^\d{13}$/.test(s)) {

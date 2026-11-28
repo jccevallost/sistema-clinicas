@@ -118,41 +118,41 @@ enum JobStatus {
 
 model Clinic {
   engagementEntries EngagementEntry[]
-  id             String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  id                String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// Nombre comercial (marca de la clínica; la del proveedor solo va en login y "Acerca de").
-  name           String
-  legalName      String?        @map("legal_name")
-  ruc            String?
-  slug           String         @unique
-  logoKey        String?        @map("logo_key")
+  name              String
+  legalName         String?           @map("legal_name")
+  ruc               String?
+  slug              String            @unique
+  logoKey           String?           @map("logo_key")
   /// {"primary":"#0B5FA5","accent":"#11A683"}
-  brandColors    Json           @default("{}") @map("brand_colors")
-  timezone       String         @default("America/Guayaquil")
-  deploymentMode DeploymentMode @default(SAAS) @map("deployment_mode")
-  planCode       String?        @map("plan_code")
+  brandColors       Json              @default("{}") @map("brand_colors")
+  timezone          String            @default("America/Guayaquil")
+  deploymentMode    DeploymentMode    @default(SAAS) @map("deployment_mode")
+  planCode          String?           @map("plan_code")
   /// Configuración sin código (horario de envío, inactividad de sesión, umbrales…), validada con zod en la API.
-  settings       Json           @default("{}")
-  status         RecordStatus   @default(ACTIVE)
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
-  createdBy      String?        @map("created_by") @db.Uuid
-  updatedBy      String?        @map("updated_by") @db.Uuid
+  settings          Json              @default("{}")
+  status            RecordStatus      @default(ACTIVE)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy         String?           @map("created_by") @db.Uuid
+  updatedBy         String?           @map("updated_by") @db.Uuid
 
   clinicalArtifacts ClinicalArtifact[]
-  practiceRecords PracticeRecord[]
-  operations     ClinicOperation[]
-  sites          Site[]
-  modules        ClinicModule[]
-  usage          UsageCounter[]
-  memberships    ClinicMembership[]
-  chairs         Chair[]
-  patients       Patient[]
-  clinicalAlerts ClinicalAlert[]
-  dataConsents   DataConsent[]
-  outboxEvents   OutboxEvent[]
-  pricing        PricingConfig[]
-  idempotency    IdempotencyKey[]
-  refreshTokens  RefreshToken[]
+  practiceRecords   PracticeRecord[]
+  operations        ClinicOperation[]
+  sites             Site[]
+  modules           ClinicModule[]
+  usage             UsageCounter[]
+  memberships       ClinicMembership[]
+  chairs            Chair[]
+  patients          Patient[]
+  clinicalAlerts    ClinicalAlert[]
+  dataConsents      DataConsent[]
+  outboxEvents      OutboxEvent[]
+  pricing           PricingConfig[]
+  idempotency       IdempotencyKey[]
+  refreshTokens     RefreshToken[]
 
   @@map("clinics")
 }
@@ -171,9 +171,9 @@ model Site {
   createdBy    String?      @map("created_by") @db.Uuid
   updatedBy    String?      @map("updated_by") @db.Uuid
 
-  clinic Clinic  @relation(fields: [clinicId], references: [id])
+  clinic     Clinic            @relation(fields: [clinicId], references: [id])
   operations ClinicOperation[]
-  chairs Chair[]
+  chairs     Chair[]
 
   @@unique([clinicId, id])
   @@map("sites")
@@ -303,8 +303,8 @@ model ClinicMembership {
   updatedBy           String?   @map("updated_by") @db.Uuid
 
   practiceRecords PracticeRecord[]
-  clinic Clinic @relation(fields: [clinicId], references: [id])
-  user   User   @relation(fields: [userId], references: [id])
+  clinic          Clinic           @relation(fields: [clinicId], references: [id])
+  user            User             @relation(fields: [userId], references: [id])
 
   @@unique([clinicId, userId])
   @@unique([clinicId, id])
@@ -366,12 +366,12 @@ model Patient {
   deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(3)
 
   clinicalArtifacts ClinicalArtifact[]
-  practiceRecords PracticeRecord[]
-  clinic     Clinic          @relation(fields: [clinicId], references: [id])
-  referredBy Patient?        @relation("PatientReferral", fields: [clinicId, referredByPatientId], references: [clinicId, id])
-  referrals  Patient[]       @relation("PatientReferral")
-  alerts     ClinicalAlert[]
-  consents   DataConsent[]
+  practiceRecords   PracticeRecord[]
+  clinic            Clinic             @relation(fields: [clinicId], references: [id])
+  referredBy        Patient?           @relation("PatientReferral", fields: [clinicId, referredByPatientId], references: [clinicId, id])
+  referrals         Patient[]          @relation("PatientReferral")
+  alerts            ClinicalAlert[]
+  consents          DataConsent[]
 
   @@unique([clinicId, id])
   @@unique([clinicId, idType, idNumber])
@@ -514,21 +514,22 @@ model WebhookEvent {
 /// Registros operativos de la demo; payload por tipo validado por contratos compartidos.
 /// Versionado optimista; los vínculos de paciente y profesional se aíslan con FK compuestas y RLS.
 model PracticeRecord {
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  clinicId  String   @map("clinic_id") @db.Uuid
+  id        String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId  String            @map("clinic_id") @db.Uuid
   kind      String
-  patientId String?  @map("patient_id") @db.Uuid
-  memberId  String?  @map("member_id") @db.Uuid
+  patientId String?           @map("patient_id") @db.Uuid
+  memberId  String?           @map("member_id") @db.Uuid
   data      Json
-  version   Int      @default(1)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  createdBy String?  @map("created_by") @db.Uuid
-  updatedBy String?  @map("updated_by") @db.Uuid
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
-  clinic    Clinic @relation(fields: [clinicId], references: [id])
-  patient   Patient? @relation(fields: [clinicId, patientId], references: [clinicId, id])
+  version   Int               @default(1)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy String?           @map("created_by") @db.Uuid
+  updatedBy String?           @map("updated_by") @db.Uuid
+  deletedAt DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  clinic    Clinic            @relation(fields: [clinicId], references: [id])
+  patient   Patient?          @relation(fields: [clinicId, patientId], references: [clinicId, id])
   member    ClinicMembership? @relation(fields: [clinicId, memberId], references: [clinicId, id])
+
   @@unique([clinicId, id])
   @@index([clinicId, kind, patientId])
   @@index([clinicId, kind, memberId])
@@ -537,22 +538,22 @@ model PracticeRecord {
 
 /// Valoraciones inmutables y originales clínicos privados. Las listas excluyen el contenido binario.
 model ClinicalArtifact {
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  clinicId    String   @map("clinic_id") @db.Uuid
-  patientId   String   @map("patient_id") @db.Uuid
-  kind        String
-  title       String
-  details     Json     @default("{}")
-  mediaType   String?  @map("media_type")
-  byteLength  Int      @default(0) @map("byte_length")
-  sha256      String?
-  content     Bytes?
-  version     Int      @default(1)
-  createdBy   String   @map("created_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  clinic      Clinic   @relation(fields: [clinicId], references: [id])
-  patient     Patient  @relation(fields: [clinicId, patientId], references: [clinicId, id])
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId   String   @map("clinic_id") @db.Uuid
+  patientId  String   @map("patient_id") @db.Uuid
+  kind       String
+  title      String
+  details    Json     @default("{}")
+  mediaType  String?  @map("media_type")
+  byteLength Int      @default(0) @map("byte_length")
+  sha256     String?
+  content    Bytes?
+  version    Int      @default(1)
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  clinic     Clinic   @relation(fields: [clinicId], references: [id])
+  patient    Patient  @relation(fields: [clinicId, patientId], references: [clinicId, id])
 
   @@index([clinicId, patientId, createdAt])
   @@map("clinical_artifacts")
@@ -576,7 +577,7 @@ model ClinicOperation {
   createdBy   String   @map("created_by") @db.Uuid
 
   clinic Clinic @relation(fields: [clinicId], references: [id])
-  site Site? @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict)
+  site   Site?  @relation(fields: [clinicId, siteId], references: [clinicId, id], onDelete: Restrict)
 
   @@unique([clinicId, requestKey])
   @@index([clinicId, kind, day])
@@ -594,6 +595,7 @@ model EngagementEntry {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   clinic    Clinic   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+
   @@unique([clinicId, kind, key])
   @@map("engagement_entries")
 }

@@ -17,14 +17,32 @@ export class DomainEventsProcessor extends WorkerHost {
   }
 
   async process(job: Job<{ type: string; clinicId: string }>) {
-    this.log.log(JSON.stringify({ msg: 'evento recibido', type: job.data.type, clinicId: job.data.clinicId, jobId: job.id }));
+    this.log.log(
+      JSON.stringify({
+        msg: 'evento recibido',
+        type: job.data.type,
+        clinicId: job.data.clinicId,
+        jobId: job.id,
+      }),
+    );
     return { handled: true };
   }
 
   @OnWorkerEvent('failed')
   async onFailed(job: Job | undefined, error: Error) {
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
-    await this.deadLetter.add('dead', { queue: job.queueName, jobId: job.id, data: job.data, error: error.message }, { jobId: `${job.queueName}:${job.id}` });
-    this.log.error(JSON.stringify({ msg: 'ALERTA: job agotó reintentos → dead_letter', queue: job.queueName, jobId: job.id, error: error.message }));
+    await this.deadLetter.add(
+      'dead',
+      { queue: job.queueName, jobId: job.id, data: job.data, error: error.message },
+      { jobId: `${job.queueName}:${job.id}` },
+    );
+    this.log.error(
+      JSON.stringify({
+        msg: 'ALERTA: job agotó reintentos → dead_letter',
+        queue: job.queueName,
+        jobId: job.id,
+        error: error.message,
+      }),
+    );
   }
 }

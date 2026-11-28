@@ -17,18 +17,23 @@ export class PrismaService implements OnModuleDestroy {
   readonly client: PrismaClient;
 
   constructor(config: ConfigService) {
-    this.client = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.getOrThrow<string>('DATABASE_URL') }) });
+    this.client = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: config.getOrThrow<string>('DATABASE_URL') }),
+    });
   }
 
-  tenant<T>(run: (tx: Tx) => Promise<T>, ctx: { clinicId: string; userId: string } = currentTenant()): Promise<T> {
-    return this.client.$transaction(async tx => {
+  tenant<T>(
+    run: (tx: Tx) => Promise<T>,
+    ctx: { clinicId: string; userId: string } = currentTenant(),
+  ): Promise<T> {
+    return this.client.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.clinic_id', ${ctx.clinicId}, true), set_config('app.user_id', ${ctx.userId}, true)`;
       return run(tx);
     });
   }
 
   asUser<T>(userId: string, run: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.client.$transaction(async tx => {
+    return this.client.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
       return run(tx);
     });

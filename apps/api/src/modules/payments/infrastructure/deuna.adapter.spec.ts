@@ -30,7 +30,8 @@ describe('toMinorUnits', () => {
     expect(toMinorUnits('1999')).toBe(199900);
   });
   it('rechaza montos inválidos, negativos, cero o con más de 2 decimales', () => {
-    for (const bad of ['', '-5', '0', '0.00', '1.005', '1,50', 'abc']) expect(() => toMinorUnits(bad)).toThrow();
+    for (const bad of ['', '-5', '0', '0.00', '1.005', '1,50', 'abc'])
+      expect(() => toMinorUnits(bad)).toThrow();
   });
 });
 
@@ -56,10 +57,21 @@ describe('DeunaAdapter', () => {
 
   it('arma la orden con los campos documentados: centavos, USD, sub_total + impuestos = total', () => {
     const { order } = new DeunaAdapter(cfg).buildOrder(input);
-    expect(order).toMatchObject({ order_id: input.paymentId, store_code: 'main', currency: 'USD', total_amount: 2550, sub_total: 2550, total_tax_amount: 0 });
+    expect(order).toMatchObject({
+      order_id: input.paymentId,
+      store_code: 'main',
+      currency: 'USD',
+      total_amount: 2550,
+      sub_total: 2550,
+      total_tax_amount: 0,
+    });
     expect(order.sub_total + order.total_tax_amount).toBe(order.total_amount);
     expect(order.webhook_urls).toEqual({ notify_order: cfg.notifyUrl });
-    expect(order.items[0].unit_price).toEqual({ amount: 2550, currency: 'USD', currency_symbol: '$' });
+    expect(order.items[0].unit_price).toEqual({
+      amount: 2550,
+      currency: 'USD',
+      currency_symbol: '$',
+    });
     expect(JSON.stringify(order.metadata)).not.toMatch(/anticipo/i); // sin texto libre en metadatos
   });
 
@@ -74,29 +86,69 @@ describe('DeunaAdapter', () => {
     const headers = calls[0][1].headers as Record<string, string>;
     expect(headers['X-Api-Key']).toBe('priv_test_key');
     expect(headers['X-Idempotency-Key']).toBe(input.idempotencyKey);
-    expect(charge).toMatchObject({ provider: 'DEUNA', providerReference: 'tok_123', status: 'PENDING' });
-    expect(charge.display).toMatchObject({ kind: 'deuna-widget', orderToken: 'tok_123', publicKey: 'pub_test_key', processor: 'deuna_wallet' });
+    expect(charge).toMatchObject({
+      provider: 'DEUNA',
+      providerReference: 'tok_123',
+      status: 'PENDING',
+    });
+    expect(charge.display).toMatchObject({
+      kind: 'deuna-widget',
+      orderToken: 'tok_123',
+      publicKey: 'pub_test_key',
+      processor: 'deuna_wallet',
+    });
   });
 
   it('propaga el rechazo de DEUNA como error tipado', async () => {
-    const fetchImpl = (async () => new Response(JSON.stringify({ error: 'invalid' }), { status: 400 })) as unknown as typeof fetch;
-    await expect(new DeunaAdapter({ ...cfg, fetchImpl }).createCharge(input)).rejects.toBeInstanceOf(DeunaError);
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ error: 'invalid' }), {
+        status: 400,
+      })) as unknown as typeof fetch;
+    await expect(
+      new DeunaAdapter({ ...cfg, fetchImpl }).createCharge(input),
+    ).rejects.toBeInstanceOf(DeunaError);
   });
 
   it('consulta el estado y usa payment.data.status como autoridad', async () => {
-    const fetchImpl = (async () => new Response(JSON.stringify({ order: { status: 'succeeded', payment: { data: { status: 'processed' } } } }), { status: 200 })) as unknown as typeof fetch;
-    expect(await new DeunaAdapter({ ...cfg, fetchImpl }).getStatus('tok_123')).toEqual({ providerReference: 'tok_123', status: 'SUCCEEDED', rawStatus: 'processed' });
+    const fetchImpl = (async () =>
+      new Response(
+        JSON.stringify({
+          order: { status: 'succeeded', payment: { data: { status: 'processed' } } },
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    expect(await new DeunaAdapter({ ...cfg, fetchImpl }).getStatus('tok_123')).toEqual({
+      providerReference: 'tok_123',
+      status: 'SUCCEEDED',
+      rawStatus: 'processed',
+    });
   });
 
   it('verifica la firma X-Signature (HMAC-SHA256 + Base64) sobre el cuerpo crudo', () => {
     const adapter = new DeunaAdapter(cfg);
-    const body = Buffer.from(JSON.stringify({ order: { token: 'tok_123', order_id: input.paymentId, payment: { data: { status: 'processed' } } } }));
+    const body = Buffer.from(
+      JSON.stringify({
+        order: {
+          token: 'tok_123',
+          order_id: input.paymentId,
+          payment: { data: { status: 'processed' } },
+        },
+      }),
+    );
     const good = createHmac('sha256', cfg.privateKey).update(body).digest('base64');
     expect(adapter.verifyWebhook(body, { 'x-signature': good })).toBe(true);
     expect(adapter.verifyWebhook(body, { 'x-signature': good.slice(0, -2) + 'AA' })).toBe(false);
-    expect(adapter.verifyWebhook(Buffer.from(body.toString() + ' '), { 'x-signature': good })).toBe(false);
+    expect(adapter.verifyWebhook(Buffer.from(body.toString() + ' '), { 'x-signature': good })).toBe(
+      false,
+    );
     expect(adapter.verifyWebhook(body, {})).toBe(false);
-    expect(adapter.parseWebhook(body)).toEqual({ externalId: 'tok_123:processed', providerReference: 'tok_123', merchantOrderId: input.paymentId, status: 'SUCCEEDED', rawStatus: 'processed' });
+    expect(adapter.parseWebhook(body)).toEqual({
+      externalId: 'tok_123:processed',
+      providerReference: 'tok_123',
+      merchantOrderId: input.paymentId,
+      status: 'SUCCEEDED',
+      rawStatus: 'processed',
+    });
   });
 });
 

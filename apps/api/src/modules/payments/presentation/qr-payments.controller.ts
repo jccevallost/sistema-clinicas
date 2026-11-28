@@ -27,22 +27,42 @@ export const CreateQrChargeDto = z.object({
 @RequiresModule('FINANCE')
 @Controller('payments/qr')
 export class QrPaymentsController {
-  constructor(@Inject(QR_PAYMENT_PROVIDER) private readonly provider: QrPaymentProvider, private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    @Inject(QR_PAYMENT_PROVIDER) private readonly provider: QrPaymentProvider,
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Post()
   @RequirePermission('billing:collect')
   @ApiZodBody(CreateQrChargeDto)
   async create(@Body(new ZodPipe(CreateQrChargeDto)) dto: z.infer<typeof CreateQrChargeDto>) {
     const ctx = currentTenant();
-    const charge = await this.provider.createCharge({ clinicId: ctx.clinicId, paymentId: randomUUID(), amount: dto.amount, description: dto.description, payer: { externalUserId: ctx.userId }, idempotencyKey: randomUUID() });
-    await this.prisma.tenant(tx => this.audit.record(tx, { action: 'CREATE', entity: 'qr_charge', entityId: charge.providerReference, diff: { amount: dto.amount, provider: charge.provider } }));
+    const charge = await this.provider.createCharge({
+      clinicId: ctx.clinicId,
+      paymentId: randomUUID(),
+      amount: dto.amount,
+      description: dto.description,
+      payer: { externalUserId: ctx.userId },
+      idempotencyKey: randomUUID(),
+    });
+    await this.prisma.tenant((tx) =>
+      this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'qr_charge',
+        entityId: charge.providerReference,
+        diff: { amount: dto.amount, provider: charge.provider },
+      }),
+    );
     return { ...charge, amount: dto.amount, description: dto.description };
   }
 
   @Get(':token')
   @RequirePermission('billing:collect')
   status(@Param('token') token: string) {
-    return this.provider.getStatus(token).catch(() => { throw new AppError(404, 'NOT_FOUND', 'Cobro no encontrado.'); });
+    return this.provider.getStatus(token).catch(() => {
+      throw new AppError(404, 'NOT_FOUND', 'Cobro no encontrado.');
+    });
   }
 
   /** Solo con el simulador: el "paciente" paga → webhook firmado → verificación → webhook_events. */
@@ -50,7 +70,8 @@ export class QrPaymentsController {
   @HttpCode(200)
   @RequirePermission('billing:collect')
   async simulate(@Param('token') token: string) {
-    if (!(this.provider instanceof SimulatedQrAdapter)) throw new AppError(409, 'NOT_SIMULATOR', 'Solo disponible con el simulador de Deuna.');
+    if (!(this.provider instanceof SimulatedQrAdapter))
+      throw new AppError(409, 'NOT_SIMULATOR', 'Solo disponible con el simulador de Deuna.');
     const { body, headers } = this.provider.simulatePayment(token);
     const result = await recordQrWebhook(this.prisma, this.provider, body, headers);
     if (!result) throw new AppError(500, 'SIGNATURE', 'La firma del webhook simulado no coincide.');

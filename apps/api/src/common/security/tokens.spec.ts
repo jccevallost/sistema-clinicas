@@ -1,4 +1,11 @@
-import { base32Decode, base32Encode, decryptField, encryptField, totpAt, verifyTotp } from './tokens';
+import {
+  base32Decode,
+  base32Encode,
+  decryptField,
+  encryptField,
+  totpAt,
+  verifyTotp,
+} from './tokens';
 
 describe('TOTP (RFC 6238)', () => {
   // Vector de prueba del RFC 6238 (SHA1): secreto ASCII "12345678901234567890".

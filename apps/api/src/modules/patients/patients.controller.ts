@@ -25,7 +25,11 @@ export const CreateAlertDto = z.object({
 @ApiBearerAuth()
 @Controller('patients')
 export class PatientsController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly outbox: OutboxService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /**
    * Especialista itinerante (alcance ASSIGNED): solo pacientes con fase, interconsulta o cita asignada.
@@ -35,28 +39,59 @@ export class PatientsController {
     const ctx = currentTenant();
     const grant = effectiveGrant(ctx.role, 'patient:read_demographics', ctx.permissionsOverride);
     if (grant?.scope !== 'ASSIGNED') return {};
-    const rows = await tx.practiceRecord.findMany({ where: { memberId: ctx.membershipId, kind: { in: ['APPOINTMENT', 'REFERRAL'] }, deletedAt: null }, select: { patientId: true } });
-    return { id: { in: rows.flatMap(r => r.patientId ? [r.patientId] : []) } };
+    const rows = await tx.practiceRecord.findMany({
+      where: {
+        memberId: ctx.membershipId,
+        kind: { in: ['APPOINTMENT', 'REFERRAL'] },
+        deletedAt: null,
+      },
+      select: { patientId: true },
+    });
+    return { id: { in: rows.flatMap((r) => (r.patientId ? [r.patientId] : [])) } };
   }
 
   @Post()
   @RequirePermission('patient:write')
   @ApiZodBody(CreatePatientDto)
   create(@Body(new ZodPipe(CreatePatientDto)) dto: CreatePatientDto) {
-    return this.prisma.tenant(tx => createPatient(tx, dto, this.audit, this.outbox));
+    return this.prisma.tenant((tx) => createPatient(tx, dto, this.audit, this.outbox));
   }
 
   @Patch(':id')
   @RequirePermission('patient:write')
   @ApiZodBody(UpdatePatientDto)
-  update(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(UpdatePatientDto)) dto: z.infer<typeof UpdatePatientDto>) {
-    return this.prisma.tenant(async tx => {
-      const previous = await tx.patient.findFirst({ where: { id, deletedAt: null, ...await this.scopeFilter(tx) } });
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(UpdatePatientDto)) dto: z.infer<typeof UpdatePatientDto>,
+  ) {
+    return this.prisma.tenant(async (tx) => {
+      const previous = await tx.patient.findFirst({
+        where: { id, deletedAt: null, ...(await this.scopeFilter(tx)) },
+      });
       if (!previous) throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado.');
       const { dataOptIn, phone, ...details } = dto;
-      const row = await tx.patient.update({ where: { id }, data: { ...details, phoneE164: phone, updatedBy: currentTenant().userId }, select: demographics });
-      if (dataOptIn) await tx.dataConsent.create({ data: { clinicId: currentTenant().clinicId, patientId: id, kind: 'DATA', granted: true, createdBy: currentTenant().userId } });
-      await this.audit.record(tx, { action: 'UPDATE', entity: 'patient', entityId: id, patientId: id, diff: { fields: Object.keys(details) } });
+      const row = await tx.patient.update({
+        where: { id },
+        data: { ...details, phoneE164: phone, updatedBy: currentTenant().userId },
+        select: demographics,
+      });
+      if (dataOptIn)
+        await tx.dataConsent.create({
+          data: {
+            clinicId: currentTenant().clinicId,
+            patientId: id,
+            kind: 'DATA',
+            granted: true,
+            createdBy: currentTenant().userId,
+          },
+        });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'patient',
+        entityId: id,
+        patientId: id,
+        diff: { fields: Object.keys(details) },
+      });
       return row;
     });
   }
@@ -69,7 +104,13 @@ export class PatientsController {
     const term = q.trim();
     return this.prisma.tenant(async (tx: Tx) => {
       const scope = await this.scopeFilter(tx);
-      if (!term) return tx.patient.findMany({ where: { deletedAt: null, ...scope }, select: demographics, orderBy: { createdAt: 'desc' }, take });
+      if (!term)
+        return tx.patient.findMany({
+          where: { deletedAt: null, ...scope },
+          select: demographics,
+          orderBy: { createdAt: 'desc' },
+          take,
+        });
       const digits = term.replace(/\D/g, '');
       const ids = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM patients
@@ -80,7 +121,10 @@ export class PatientsController {
         )
         ORDER BY similarity(first_name || ' ' || last_name, ${term}) DESC
         LIMIT ${take}`;
-      const found = await tx.patient.findMany({ where: { id: { in: ids.map(r => r.id) }, ...scope }, select: demographics });
+      const found = await tx.patient.findMany({
+        where: { id: { in: ids.map((r) => r.id) }, ...scope },
+        select: demographics,
+      });
       const order = new Map(ids.map((r, i) => [r.id, i]));
       return found.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     });
@@ -89,7 +133,12 @@ export class PatientsController {
   @Get(':id')
   @RequirePermission('patient:read_demographics')
   async get(@Param('id', ParseUUIDPipe) id: string) {
-    const p = await this.prisma.tenant(async tx => tx.patient.findFirst({ where: { id, deletedAt: null, ...await this.scopeFilter(tx) }, select: demographics }));
+    const p = await this.prisma.tenant(async (tx) =>
+      tx.patient.findFirst({
+        where: { id, deletedAt: null, ...(await this.scopeFilter(tx)) },
+        select: demographics,
+      }),
+    );
     if (!p) throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado.');
     return p;
   }
@@ -98,11 +147,23 @@ export class PatientsController {
   @Get(':id/alerts')
   @RequirePermission('patient:read_clinical')
   alerts(@Param('id', ParseUUIDPipe) id: string) {
-    return this.prisma.tenant(async tx => {
-      const p = await tx.patient.findFirst({ where: { id, deletedAt: null, ...await this.scopeFilter(tx) }, select: { id: true } });
+    return this.prisma.tenant(async (tx) => {
+      const p = await tx.patient.findFirst({
+        where: { id, deletedAt: null, ...(await this.scopeFilter(tx)) },
+        select: { id: true },
+      });
       if (!p) throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado.');
-      const rows = await tx.clinicalAlert.findMany({ where: { patientId: id, deletedAt: null }, orderBy: [{ active: 'desc' }, { severity: 'desc' }] });
-      await this.audit.record(tx, { action: 'READ', entity: 'clinical_alerts', entityId: id, patientId: id, diff: { count: rows.length } });
+      const rows = await tx.clinicalAlert.findMany({
+        where: { patientId: id, deletedAt: null },
+        orderBy: [{ active: 'desc' }, { severity: 'desc' }],
+      });
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: 'clinical_alerts',
+        entityId: id,
+        patientId: id,
+        diff: { count: rows.length },
+      });
       return rows;
     });
   }
@@ -110,13 +171,34 @@ export class PatientsController {
   @Post(':id/alerts')
   @RequirePermission('clinical:write')
   @ApiZodBody(CreateAlertDto)
-  addAlert(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CreateAlertDto)) dto: z.infer<typeof CreateAlertDto>) {
+  addAlert(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(CreateAlertDto)) dto: z.infer<typeof CreateAlertDto>,
+  ) {
     const ctx = currentTenant();
-    return this.prisma.tenant(async tx => {
-      const p = await tx.patient.findFirst({ where: { id, deletedAt: null, ...await this.scopeFilter(tx) }, select: { id: true } });
+    return this.prisma.tenant(async (tx) => {
+      const p = await tx.patient.findFirst({
+        where: { id, deletedAt: null, ...(await this.scopeFilter(tx)) },
+        select: { id: true },
+      });
       if (!p) throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado.');
-      const a = await tx.clinicalAlert.create({ data: { clinicId: ctx.clinicId, patientId: id, ...dto, verifiedBy: ctx.userId, verifiedAt: new Date(), createdBy: ctx.userId } });
-      await this.audit.record(tx, { action: 'CREATE', entity: 'clinical_alert', entityId: a.id, patientId: id, diff: { type: dto.type, severity: dto.severity } });
+      const a = await tx.clinicalAlert.create({
+        data: {
+          clinicId: ctx.clinicId,
+          patientId: id,
+          ...dto,
+          verifiedBy: ctx.userId,
+          verifiedAt: new Date(),
+          createdBy: ctx.userId,
+        },
+      });
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'clinical_alert',
+        entityId: a.id,
+        patientId: id,
+        diff: { type: dto.type, severity: dto.severity },
+      });
       return a;
     });
   }

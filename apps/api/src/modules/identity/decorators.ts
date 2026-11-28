@@ -16,4 +16,6 @@ export const RequirePermission = (p: Permission) => SetMetadata(REQUIRED_PERMISS
 /** Módulo comercial activo requerido (clinic_modules). */
 export const RequiresModule = (m: ModuleCode) => SetMetadata(REQUIRED_MODULE, m);
 
-export const Ctx = createParamDecorator((_: unknown, _ctx: ExecutionContext): TenantContext => currentTenant());
+export const Ctx = createParamDecorator((_: unknown, _ctx: ExecutionContext): TenantContext =>
+  currentTenant(),
+);

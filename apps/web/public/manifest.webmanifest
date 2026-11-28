@@ -1,1 +1,10 @@
-{ "name": "Panel de la clínica", "short_name": "Panel", "lang": "es-EC", "display": "standalone", "start_url": "/", "background_color": "#f6f8fb", "theme_color": "#0b5fa5", "icons": [] }
+{
+  "name": "Panel de la clínica",
+  "short_name": "Panel",
+  "lang": "es-EC",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0b5fa5",
+  "icons": []
+}

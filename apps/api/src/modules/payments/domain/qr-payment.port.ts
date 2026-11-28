@@ -29,11 +29,22 @@ export type QrCharge = {
    * Con DEUNA real, lo dibuja su widget (DeunaSDK.initPaymentWidget) con la llave pública.
    */
   display:
-    | { kind: 'deuna-widget'; orderToken: string; publicKey: string; environment: 'sandbox' | 'production'; paymentMethod: string; processor: string }
+    | {
+        kind: 'deuna-widget';
+        orderToken: string;
+        publicKey: string;
+        environment: 'sandbox' | 'production';
+        paymentMethod: string;
+        processor: string;
+      }
     | { kind: 'simulated-qr'; payload: string };
 };
 
-export type QrStatus = { providerReference: string; status: PaymentStatus; rawStatus: string | null };
+export type QrStatus = {
+  providerReference: string;
+  status: PaymentStatus;
+  rawStatus: string | null;
+};
 
 export type QrWebhookEvent = {
   /** Clave de idempotencia: order_token + estado (DEUNA no garantiza entrega única ni orden). */

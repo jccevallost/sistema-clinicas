@@ -1,6 +1,12 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
-import { DEFAULT_JOB_OPTIONS, isDomainEvent, queueKey, routeEvent, type QueueName } from '@dental/domain';
+import {
+  DEFAULT_JOB_OPTIONS,
+  isDomainEvent,
+  queueKey,
+  routeEvent,
+  type QueueName,
+} from '@dental/domain';
 import { OutboxStore } from '@dental/api/outbox';
 import type { Queue } from 'bullmq';
 
@@ -53,12 +59,26 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
         try {
           if (!isDomainEvent(ev.type)) throw new Error(`Evento fuera del catálogo: ${ev.type}`);
           for (const q of routeEvent(ev.type)) {
-            await this.queueFor(q).add(ev.type, { eventId: ev.id, clinicId: ev.clinicId, type: ev.type, payload: ev.payload, occurredAt: ev.occurredAt }, { ...DEFAULT_JOB_OPTIONS, jobId: ev.id });
+            await this.queueFor(q).add(
+              ev.type,
+              {
+                eventId: ev.id,
+                clinicId: ev.clinicId,
+                type: ev.type,
+                payload: ev.payload,
+                occurredAt: ev.occurredAt,
+              },
+              { ...DEFAULT_JOB_OPTIONS, jobId: ev.id },
+            );
           }
           done.push(ev.id);
         } catch (error) {
           this.log.error(`No se pudo publicar ${ev.id} (${ev.type}): ${(error as Error).message}`);
-          await this.store.fail(ev.id, (error as Error).message, Math.min(300, 5 * 2 ** ev.attempts));
+          await this.store.fail(
+            ev.id,
+            (error as Error).message,
+            Math.min(300, 5 * 2 ** ev.attempts),
+          );
         }
       }
       if (done.length) await this.store.markProcessed(done);

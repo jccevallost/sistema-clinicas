@@ -1,11 +1,135 @@
-.booking-shell{max-width:860px;margin:auto;padding:clamp(18px,5vw,58px) 20px;min-height:100dvh}
-.booking-heading{display:flex;align-items:center;gap:16px;margin-bottom:28px}.booking-heading h1{margin:0}.booking-heading p{margin:0 0 4px}
-.booking-card>section,.booking-card form,.contact-panel section+section{margin-top:26px}
-.slot-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:8px;max-height:320px;overflow:auto;margin:16px 0}
-.slot{display:grid;text-align:left;gap:3px;background:white;border:1px solid #cedbd7;border-radius:10px;padding:10px 12px;cursor:pointer}
-.slot small{font-size:.8rem;color:#485f56}.slot.chosen{background:#e7f6ef;border-color:#187653;box-shadow:inset 0 0 0 1px #187653}.slot strong{font-size:1.05rem}
-.contact-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.contact-tabs button{border:1px solid #c8d9d2;background:#fff;color:#27453b;border-radius:20px;padding:9px 16px;cursor:pointer;font-weight:650}.contact-tabs button[aria-pressed=true]{background:#174a3e;color:white;border-color:#174a3e}
-.contact-list{display:grid;gap:12px}.contact-entry{padding:14px 0;border-bottom:1px solid #dce5e1;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.contact-entry p{margin:4px 0}.contact-entry h3,.contact-panel h3{margin:0}
-.day-checks{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.contact-transcript{max-height:360px;overflow:auto;display:grid;gap:10px;margin:12px 0}.contact-transcript p{margin:0;padding:10px;border-radius:10px;background:#f2f6f4;white-space:pre-wrap;overflow-wrap:anywhere}.contact-transcript p+p{background:#e7f4ef;margin:5px 0}.booking-card hr{margin:22px 0;border:0;border-top:1px solid #d5e0dc}
+.booking-shell {
+  max-width: 860px;
+  margin: auto;
+  padding: clamp(18px, 5vw, 58px) 20px;
+  min-height: 100dvh;
+}
+.booking-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.booking-heading h1 {
+  margin: 0;
+}
+.booking-heading p {
+  margin: 0 0 4px;
+}
+.booking-card > section,
+.booking-card form,
+.contact-panel section + section {
+  margin-top: 26px;
+}
+.slot-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 16px 0;
+}
+.slot {
+  display: grid;
+  text-align: left;
+  gap: 3px;
+  background: white;
+  border: 1px solid #cedbd7;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.slot small {
+  font-size: 0.8rem;
+  color: #485f56;
+}
+.slot.chosen {
+  background: #e7f6ef;
+  border-color: #187653;
+  box-shadow: inset 0 0 0 1px #187653;
+}
+.slot strong {
+  font-size: 1.05rem;
+}
+.contact-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.contact-tabs button {
+  border: 1px solid #c8d9d2;
+  background: #fff;
+  color: #27453b;
+  border-radius: 20px;
+  padding: 9px 16px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.contact-tabs button[aria-pressed='true'] {
+  background: #174a3e;
+  color: white;
+  border-color: #174a3e;
+}
+.contact-list {
+  display: grid;
+  gap: 12px;
+}
+.contact-entry {
+  padding: 14px 0;
+  border-bottom: 1px solid #dce5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.contact-entry p {
+  margin: 4px 0;
+}
+.contact-entry h3,
+.contact-panel h3 {
+  margin: 0;
+}
+.day-checks {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.contact-transcript {
+  max-height: 360px;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.contact-transcript p {
+  margin: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f2f6f4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.contact-transcript p + p {
+  background: #e7f4ef;
+  margin: 5px 0;
+}
+.booking-card hr {
+  margin: 22px 0;
+  border: 0;
+  border-top: 1px solid #d5e0dc;
+}
 
-.patient-document{margin:20px 0}.patient-document summary{cursor:pointer;font-weight:650}.patient-document form{display:grid;gap:14px}
+.patient-document {
+  margin: 20px 0;
+}
+.patient-document summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.patient-document form {
+  display: grid;
+  gap: 14px;
+}

@@ -25,7 +25,16 @@ export default defineConfig({
     locale: 'es-EC',
     timezoneId: 'America/Guayaquil',
   },
-  projects: [{ name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome', viewport: { width: 1366, height: 860 } } }],
+  projects: [
+    {
+      name: 'chrome',
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chrome',
+        viewport: { width: 1366, height: 860 },
+      },
+    },
+  ],
   webServer: [
     {
       command: 'node dist/main.js',
@@ -35,7 +44,7 @@ export default defineConfig({
       env: { DATABASE_URL: apiEnv.TEST_DATABASE_URL!, PORT: String(API_PORT) },
     },
     {
-      command: `npx vite ${process.env.E2E_PREVIEW==="1" ? "preview" : ""} --port ${WEB_PORT} --host 127.0.0.1 --strictPort`,
+      command: `npx vite ${process.env.E2E_PREVIEW === '1' ? 'preview' : ''} --port ${WEB_PORT} --host 127.0.0.1 --strictPort`,
       cwd: `${ROOT}/apps/web`,
       url: `http://127.0.0.1:${WEB_PORT}`,
       reuseExistingServer: false,

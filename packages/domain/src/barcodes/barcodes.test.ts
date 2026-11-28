@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BarcodeError, gs1CheckDigitValid, gs1Date, hibcCheckChar, isExpired, parseBarcode, parseGs1, parseHibc } from './index.js';
+import {
+  BarcodeError,
+  gs1CheckDigitValid,
+  gs1Date,
+  hibcCheckChar,
+  isExpired,
+  parseBarcode,
+  parseGs1,
+  parseHibc,
+} from './index.js';
 
 const GS = '\u001d';
 const ref = new Date('2026-11-26T00:00:00Z');
@@ -14,7 +23,12 @@ describe('GS1', () => {
 
   it('lee la forma cruda con GS: GTIN, vencimiento, lote y serie', () => {
     const r = parseGs1(`01095060001343521726123110ABC123${GS}21SN0001`, { reference: ref });
-    expect(r).toMatchObject({ gtin: '09506000134352', expiry: '2026-12-31', lot: 'ABC123', serial: 'SN0001' });
+    expect(r).toMatchObject({
+      gtin: '09506000134352',
+      expiry: '2026-12-31',
+      lot: 'ABC123',
+      serial: 'SN0001',
+    });
   });
 
   it('lee la forma legible con paréntesis y el prefijo de simbología ]d2', () => {
@@ -64,12 +78,23 @@ describe('HIBC', () => {
   });
 
   it('lee el primario: LIC, producto y unidad de medida', () => {
-    expect(parseHibc(withCheck('+A123IMPL4105'))).toMatchObject({ lic: 'A123', product: 'IMPL410', unitOfMeasure: '5', lot: null });
+    expect(parseHibc(withCheck('+A123IMPL4105'))).toMatchObject({
+      lic: 'A123',
+      product: 'IMPL410',
+      unitOfMeasure: '5',
+      lot: null,
+    });
   });
 
   it('lee el concatenado con vencimiento AAMMDD y lote', () => {
     const r = parseHibc(withCheck('+E123IMP0BL1/$$3271130LOT55'));
-    expect(r).toMatchObject({ lic: 'E123', product: 'IMP0BL', unitOfMeasure: '1', lot: 'LOT55', expiry: '2027-11-30' });
+    expect(r).toMatchObject({
+      lic: 'E123',
+      product: 'IMP0BL',
+      unitOfMeasure: '1',
+      lot: 'LOT55',
+      expiry: '2027-11-30',
+    });
   });
 
   it('lee los formatos de fecha HIBC y la serie', () => {
@@ -79,11 +104,20 @@ describe('HIBC', () => {
     expect(parseHibc(withCheck('+E123P1/$$528182L1')).expiry).toBe('2028-06-30'); // AAJJJ
     expect(parseHibc(withCheck('+E123P1/$$62818207L1')).expiry).toBe('2028-06-30'); // AAJJJHH
     expect(parseHibc(withCheck('+E123P1/$$7L1'))).toMatchObject({ expiry: null, lot: 'L1' });
-    expect(parseHibc(withCheck('+E123P1/$$+3280630SER9'))).toMatchObject({ serial: 'SER9', expiry: '2028-06-30' });
+    expect(parseHibc(withCheck('+E123P1/$$+3280630SER9'))).toMatchObject({
+      serial: 'SER9',
+      expiry: '2028-06-30',
+    });
     expect(parseHibc(withCheck('+E123P1/$LOTX'))).toMatchObject({ lot: 'LOTX' });
     expect(parseHibc(withCheck('+E123P1/$+SN1'))).toMatchObject({ serial: 'SN1' });
-    expect(parseHibc(withCheck('+E123P1/28182LOTJ'))).toMatchObject({ lot: 'LOTJ', expiry: '2028-06-30' });
-    expect(parseHibc(withCheck('+E123P1/$$8103280630L2'))).toMatchObject({ quantity: 10, lot: 'L2' });
+    expect(parseHibc(withCheck('+E123P1/28182LOTJ'))).toMatchObject({
+      lot: 'LOTJ',
+      expiry: '2028-06-30',
+    });
+    expect(parseHibc(withCheck('+E123P1/$$8103280630L2'))).toMatchObject({
+      quantity: 10,
+      lot: 'L2',
+    });
   });
 
   it('conserva un carácter de control que es un espacio y quita el salto de línea del lector', () => {
@@ -116,7 +150,11 @@ describe('parseBarcode', () => {
     expect(parseBarcode(withCheck('+A123IMPL4105')).kind).toBe('HIBC');
     expect(parseBarcode('(01)09506000134352(10)A1').kind).toBe('GS1');
     expect(parseBarcode('09506000134352')).toMatchObject({ kind: 'GS1', gtin: '09506000134352' });
-    expect(parseBarcode('9506000134352')).toMatchObject({ kind: 'EAN13', gtin: '09506000134352', lot: null });
+    expect(parseBarcode('9506000134352')).toMatchObject({
+      kind: 'EAN13',
+      gtin: '09506000134352',
+      lot: null,
+    });
     expect(() => parseBarcode('9506000134353')).toThrow(/EAN-13/);
   });
 

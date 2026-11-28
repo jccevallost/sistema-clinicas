@@ -11,4 +11,7 @@ export class ZodPipe<T extends ZodType> implements PipeTransform {
 }
 
 /** Documenta el cuerpo en OpenAPI a partir del mismo esquema zod (una sola fuente de verdad). */
-export const ApiZodBody = (schema: ZodType) => applyDecorators(ApiBody({ schema: z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as object }));
+export const ApiZodBody = (schema: ZodType) =>
+  applyDecorators(
+    ApiBody({ schema: z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as object }),
+  );

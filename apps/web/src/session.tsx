@@ -14,9 +14,17 @@ export type Me = {
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/auth/me') });
 
-export const SessionActions = createContext<{ logout: () => void; onNewToken: () => Promise<void> }>({ logout: () => undefined, onNewToken: async () => undefined });
+export const SessionActions = createContext<{
+  logout: () => void;
+  onNewToken: () => Promise<void>;
+}>({ logout: () => undefined, onNewToken: async () => undefined });
 export const useSessionActions = () => useContext(SessionActions);
 
 export const can = (me: Me | undefined, p: Permission) => !!me?.permissions.includes(p);
 
-export const fmtDate = (iso: string) => new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Guayaquil' }).format(new Date(iso));
+export const fmtDate = (iso: string) =>
+  new Intl.DateTimeFormat('es-EC', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'America/Guayaquil',
+  }).format(new Date(iso));

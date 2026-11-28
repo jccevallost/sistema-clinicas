@@ -1,12 +1,133 @@
-.facial-editor,.clinical-photo-pair{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr);align-items:start;gap:1.5rem;margin:1rem 0}
-.face-map{display:block;width:100%;max-width:340px;border-radius:14px;background:linear-gradient(160deg,#f0f6f2,#fafcfa);margin:auto}
-.face-map [role=button]{cursor:pointer}.face-map [role=button]:focus circle:last-of-type{stroke-width:2.5;stroke:#202b26}
-.face-intro{display:flex;align-items:center;gap:1.5rem}.face-intro .face-map{width:110px;margin:0}
-.facial-zone-list{padding-left:1rem}.facial-finding{border-bottom:1px solid #e2e9e5;padding:.65rem 0}.facial-finding p{margin:.35rem 0;white-space:pre-wrap}
-.clinical-archive-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;border-top:1px solid #e2e9e5;padding:1rem 0}
-.clinical-archive-row small,.clinical-photo small{display:block;color:var(--muted);margin:.3rem 0}.clinical-archive-row code{overflow-wrap:anywhere}.clinical-archive-row details{font-size:.875rem;color:var(--muted)}
-.clinical-photo{margin:0 0 1.25rem;min-width:0}.clinical-photo img{width:100%;max-height:365px;object-fit:contain;border-radius:10px;background:#eef3ef}.clinical-photo figcaption{font-weight:650;margin:.5rem 0}
-.smile-option{margin-top:1.5rem;border-top:1px solid #e2e9e5;padding-top:1rem}.consent-check{display:flex;align-items:flex-start;gap:.6rem}
-@media (max-width:600px){.facial-editor,.clinical-photo-pair{grid-template-columns:1fr}.facial-editor .face-map{max-width:225px}}
+.facial-editor,
+.clinical-photo-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  margin: 1rem 0;
+}
+.face-map {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #f0f6f2, #fafcfa);
+  margin: auto;
+}
+.face-map [role='button'] {
+  cursor: pointer;
+}
+.face-map [role='button']:focus circle:last-of-type {
+  stroke-width: 2.5;
+  stroke: #202b26;
+}
+.face-intro {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+.face-intro .face-map {
+  width: 110px;
+  margin: 0;
+}
+.facial-zone-list {
+  padding-left: 1rem;
+}
+.facial-finding {
+  border-bottom: 1px solid #e2e9e5;
+  padding: 0.65rem 0;
+}
+.facial-finding p {
+  margin: 0.35rem 0;
+  white-space: pre-wrap;
+}
+.clinical-archive-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  border-top: 1px solid #e2e9e5;
+  padding: 1rem 0;
+}
+.clinical-archive-row small,
+.clinical-photo small {
+  display: block;
+  color: var(--muted);
+  margin: 0.3rem 0;
+}
+.clinical-archive-row code {
+  overflow-wrap: anywhere;
+}
+.clinical-archive-row details {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.clinical-photo {
+  margin: 0 0 1.25rem;
+  min-width: 0;
+}
+.clinical-photo img {
+  width: 100%;
+  max-height: 365px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #eef3ef;
+}
+.clinical-photo figcaption {
+  font-weight: 650;
+  margin: 0.5rem 0;
+}
+.smile-option {
+  margin-top: 1.5rem;
+  border-top: 1px solid #e2e9e5;
+  padding-top: 1rem;
+}
+.consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+@media (max-width: 600px) {
+  .facial-editor,
+  .clinical-photo-pair {
+    grid-template-columns: 1fr;
+  }
+  .facial-editor .face-map {
+    max-width: 225px;
+  }
+}
 
-.smile-preview{border:1px solid #d5e0da;border-radius:12px;padding:1rem;margin:.75rem 0 1.2rem}.smile-option h4{margin:1rem 0 .5rem}.smile-surface{position:relative;width:fit-content;max-width:100%;margin:auto;cursor:crosshair;overflow:hidden}.smile-surface canvas:not([hidden]){display:block;max-width:100%;max-height:360px}.smile-surface span{position:absolute;transform:translate(-50%,-50%);border:2px dashed white;outline:1px solid #21574f;border-radius:50%;pointer-events:none}.smile-preview .form-grid{margin-top:.8rem}
+.smile-preview {
+  border: 1px solid #d5e0da;
+  border-radius: 12px;
+  padding: 1rem;
+  margin: 0.75rem 0 1.2rem;
+}
+.smile-option h4 {
+  margin: 1rem 0 0.5rem;
+}
+.smile-surface {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.smile-surface canvas:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+}
+.smile-surface span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 2px dashed white;
+  outline: 1px solid #21574f;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.smile-preview .form-grid {
+  margin-top: 0.8rem;
+}

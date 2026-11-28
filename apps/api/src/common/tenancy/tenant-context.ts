@@ -23,6 +23,9 @@ export const tenantStorage = new AsyncLocalStorage<TenantContext>();
 
 export function currentTenant(): TenantContext {
   const ctx = tenantStorage.getStore();
-  if (!ctx) throw new Error('No hay contexto de clínica: esta operación requiere una petición autenticada.');
+  if (!ctx)
+    throw new Error(
+      'No hay contexto de clínica: esta operación requiere una petición autenticada.',
+    );
   return ctx;
 }

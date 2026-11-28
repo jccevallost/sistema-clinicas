@@ -1,1 +1,11 @@
-{ "extends": "@dental/config/tsconfig.base.json", "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "noEmit": true, "types": [] }, "include": ["src"] }
+{
+  "extends": "@dental/config/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["src"]
+}

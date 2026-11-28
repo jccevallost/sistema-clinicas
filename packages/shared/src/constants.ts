@@ -14,4 +14,9 @@ export const VENDOR = {
 } as const;
 
 /** Contrato de error estable de la API. */
-export type ApiError = { code: string; message: string; fields?: Record<string, string>; requestId: string };
+export type ApiError = {
+  code: string;
+  message: string;
+  fields?: Record<string, string>;
+  requestId: string;
+};
