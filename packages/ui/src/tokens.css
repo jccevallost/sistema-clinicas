@@ -1,37 +1,59 @@
-/* Tokens. --accent lo sobrescribe la marca de cada clínica (clinics.brand_colors). */
 :root {
-  --bg: #f6f8fb;
-  --surface: #ffffff;
-  --text: #14212e;
-  --muted: #4a5b6c;
-  --border: #d5dde6;
-  --accent: #0b5fa5;
-  --accent-text: #ffffff;
-  --danger: #b3261e;
-  --ok: #0f7b4f;
-  --radius: 12px;
-  --tap: 44px;
-  --font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #0f1720;
-    --surface: #17212c;
-    --text: #e8eef5;
-    --muted: #a9b7c6;
-    --border: #2b3a4a;
-    --accent: #5aa9ec;
-    --accent-text: #0b1520;
-  }
+  color-scheme: light;
+  --bg: #f2f5f8;
+  --surface: #fff;
+  --surface-alt: #f8fafc;
+  --text: #172b3e;
+  --muted: #526479;
+  --border: #dce4ed;
+  --accent: #176b62;
+  --accent-text: #fff;
+  --accent-soft: #e6f2ef;
+  --danger: #a52238;
+  --danger-fill: #a52238;
+  --danger-soft: #fff0f2;
+  --ok: #176445;
+  --ok-soft: #e9f6ef;
+  --warning: #784914;
+  --warning-soft: #fff4df;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius: 14px;
+  --button-radius: 10px;
+  --shadow-1: 0 2px 8px #152b4210;
+  --shadow-2: 0 14px 32px #13263924;
+  --tap: 40px;
+  --font: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --heading: Manrope, var(--font);
 }
 :root[data-theme='dark'] {
-  --bg: #0f1720;
-  --surface: #17212c;
-  --text: #e8eef5;
-  --muted: #a9b7c6;
-  --border: #2b3a4a;
-  --accent: #5aa9ec;
-  --accent-text: #0b1520;
+  color-scheme: dark;
+  --bg: #101a26;
+  --surface: #182635;
+  --surface-alt: #202f40;
+  --text: #f0f5fb;
+  --muted: #b1c2d3;
+  --border: #395067;
+  --accent: #99d7cc;
+  --accent-text: #11241f;
+  --accent-soft: #224239;
+  --danger: #ffb4c1;
+  --danger-soft: #492635;
+  --ok: #a5dfbf;
+  --ok-soft: #234236;
+  --warning: #ffcb91;
+  --warning-soft: #48351e;
+  --shadow-1: 0 2px 8px #0004;
+  --shadow-2: 0 14px 32px #0007;
+}
+@media (max-width: 767px) {
+  :root {
+    --tap: 44px;
+  }
 }
 * {
   box-sizing: border-box;
@@ -49,43 +71,130 @@ body {
 .btn {
   min-height: var(--tap);
   min-width: var(--tap);
-  padding: 0 18px;
-  border-radius: var(--radius);
+  padding: 0 var(--space-4);
+  border-radius: var(--button-radius);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
+  transition:
+    background 150ms,
+    color 150ms,
+    border-color 150ms;
 }
 .btn.secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.btn.ghost {
   background: transparent;
+  border-color: transparent;
   color: var(--accent);
+}
+.btn.danger {
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
+  color: white;
+}
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+.ui-spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ui-spin 650ms linear infinite;
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .field {
   display: grid;
-  gap: 6px;
-  margin-bottom: 14px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
 }
 .field input,
 .field select {
   min-height: var(--tap);
-  padding: 0 12px;
-  border-radius: 10px;
+  padding: 0 var(--space-3);
+  border-radius: var(--button-radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
   font: inherit;
 }
+.field-invalid small {
+  color: var(--danger);
+}
+.field-invalid input,
+.field-invalid select {
+  border-color: var(--danger);
+}
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 20px;
+  padding: var(--space-5);
+  box-shadow: var(--shadow-1);
+}
+.ui-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.ui-card-header h2 {
+  margin: 0;
+}
+.ui-card-footer {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+}
+.ui-skeleton {
+  display: grid;
+  gap: var(--space-3);
+}
+.ui-skeleton span {
+  height: 14px;
+  background: var(--border);
+  border-radius: 5px;
+  width: 100%;
+  animation: ui-pulse 1s ease-in-out infinite alternate;
+}
+.ui-skeleton span:first-child {
+  height: 18px;
+  width: 45%;
+}
+.ui-skeleton span:last-child {
+  width: 72%;
+}
+@keyframes ui-pulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton span,
+  .ui-spinner {
+    animation: none;
+  }
 }
 .alert {
-  padding: 12px 14px;
-  border-radius: 10px;
+  padding: var(--space-3);
+  border-radius: var(--button-radius);
   border: 1px solid var(--danger);
   color: var(--danger);
 }
