@@ -1,0 +1,9 @@
+# La documentación se revisa por separado del código.
+*.md
+
+# Cada generador conserva su formato y las migraciones aplicadas conservan su checksum.
+pnpm-lock.yaml
+docs/openapi.json
+apps/api/prisma/migrations/
+apps/api/src/generated/
+apps/prototype/next-env.d.ts

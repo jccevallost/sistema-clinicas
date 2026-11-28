@@ -1,8 +1,9 @@
 import type { OperationsReport } from '@dental/shared';
 
 // Excel XML permits tab, carriage return and line feed as its only control characters.
-// eslint-disable-next-line no-control-regex
+/* eslint-disable no-control-regex -- XML exige eliminar estos caracteres. */
 const xmlText = (value: string) => value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
+/* eslint-enable no-control-regex */
 type Cell = number | string;
 function sheet(name:string,rows:Cell[][]) {
   const cells=(row:Cell[])=>'<Row>'+row.map(value=>'<Cell><Data ss:Type="'+(typeof value==='number'?'Number':'String')+'">'+xmlText(String(value))+'</Data></Cell>').join('')+'</Row>';

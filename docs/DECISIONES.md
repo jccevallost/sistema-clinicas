@@ -64,6 +64,17 @@ Estados:
 | D-056 | Presupuestos de demo con `PRESENTED` como presentación registrada manualmente | No afirma envío o apertura del documento. Al conectar canales se mapeará al catálogo de estados de presupuesto del dominio. |
 | D-057 | Resumen operativo con adaptador Anthropic opcional, apagado hasta configurar credenciales y modelo | Solo contadores agregados, sin diagnósticos, nombres ni acciones automáticas. El seguimiento por reglas no depende del LLM. Complementa D-012. |
 
+## Acuerdos del dueño y base de trabajo — 28 de noviembre de 2026
+
+| ID | Fecha | Decisión | Alternativas | Motivo |
+|---|---|---|---|---|
+| D-058 | 2026-11-28 | Conservar la demo inicial en `main` y trabajar en una rama local por bloque, con aprobación antes del siguiente | Acumular los bloques en una rama | Permite revisar y recuperar cada entrega independientemente. |
+| D-059 | 2026-11-28 | Usar Prettier a 100 columnas, el formateador de Prisma para el esquema y seis reglas compartidas de ESLint inicialmente como avisos | Refactorizar los módulos junto al primer formateo | La revisión del formato queda en un commit propio. Las reglas pasarán a error según se refactorice cada módulo. |
+| D-060 | 2026-11-28 | Una clínica con varias sucursales. La sede será la unidad de agenda, acceso y reportes, manteniendo `clinic_id` y RLS | Operar como SaaS multiclínica | Decisión del dueño para el bloque C. Sustituye el alcance comercial anterior. |
+| D-061 | 2026-11-28 | Mantener los archivos y sus respaldos en almacenamiento local hasta autorización expresa | Migrar archivos a S3 en la nube | Decisión del dueño. El bloque B definirá el adaptador y el soporte físico. |
+| D-062 | 2026-11-28 | Sustituir Manychat por mensajería propia sobre WhatsApp Cloud API, con una interfaz reutilizable para Instagram | Mantener el puente con Manychat | El bloque F concentrará los flujos, las reglas y la bandeja de recepción. |
+| D-063 | 2026-11-28 | Conservar los conectores de lectura de Ads, Anthropic, Gemini para fotos autorizadas, Deuna y la pasarela de tarjeta simulada | Retirar las integraciones actuales | Se preservan las funciones elegidas por la clínica. La minimización y el consentimiento de Gemini corresponden al bloque B. Siguen vigentes D-041 para la marca y D-053 para el 2FA opcional. |
+
 ## Reemplazadas
 
 | ID | Fecha | Decisión original | Reemplazada por |

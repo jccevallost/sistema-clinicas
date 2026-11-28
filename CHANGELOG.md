@@ -1,3 +1,8 @@
+## Sin publicar — 2026-11-28
+
+- Bloque A. Historial Git local con una rama por bloque y un commit reservado al formato.
+- Prettier en el monorepo mediante `pnpm format`, formato nativo para Prisma y seis avisos de mantenibilidad en ESLint compartido.
+
 ## 0.5.0 — 2026-11-27
 
 - Rediseño del panel con iconografía SVG, tipografía, navegación por áreas y vistas adaptables.

@@ -38,8 +38,9 @@ function storedZip(files: [string,string|Uint8Array][]) {
 }
 
 function paragraph(value: string, heading=false) {
-  // eslint-disable-next-line no-control-regex
+  /* eslint-disable no-control-regex -- XML exige eliminar estos caracteres. */
   const text = value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  /* eslint-enable no-control-regex */
   return `<w:p><w:r>${heading?'<w:rPr><w:b/><w:color w:val="193E37"/><w:sz w:val="32"/></w:rPr>':''}<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 }
 

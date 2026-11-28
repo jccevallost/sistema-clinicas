@@ -15,6 +15,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
+    "format": "prettier --write . && pnpm --filter @dental/api exec prisma format",
     "test": "turbo run test",
     "dev:api": "turbo run dev --filter @dental/api",
     "dev:worker": "turbo run dev --filter @dental/worker",
@@ -34,6 +35,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.64.1",
+    "prettier": "3.10.1",
     "tsx": "4.20.6",
     "turbo": "2.11.11"
   }
