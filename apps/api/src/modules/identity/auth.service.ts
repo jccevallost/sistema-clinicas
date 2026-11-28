@@ -386,6 +386,7 @@ export class AuthService {
     ]);
     return {
       user,
+      membershipId: ctx.membershipId,
       role: ctx.role,
       mfaPending: ctx.mfaPending,
       activeClinic: clinic,
@@ -395,6 +396,12 @@ export class AuthService {
         name: m.clinic.name,
         role: m.role as Role,
       })),
+      grants: Object.fromEntries(
+        PERMISSIONS.map((permission) => [
+          permission,
+          effectiveGrant(ctx.role, permission, ctx.permissionsOverride)?.scope,
+        ]).filter(([, scope]) => !!scope),
+      ),
       permissions: PERMISSIONS.filter((p) =>
         effectiveGrant(ctx.role, p, ctx.permissionsOverride as PermissionOverride | null),
       ),

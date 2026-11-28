@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon';
 import { Modal, Feedback } from '../components/PracticeUI';
 import { useSearchParams, Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Field } from '@dental/ui';
+import { Button, Field, Skeleton } from '@dental/ui';
 import { normalizeEcuadorPhone, validateCedula, validateRuc } from '@dental/shared';
 import { api, HttpError } from '../api';
 import { can, useMe } from '../session';
@@ -57,6 +57,8 @@ export function Patients() {
   const [idNumber, setIdNumber] = useState('');
   const [phone, setPhone] = useState('');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const fieldError = (name: string) => fields[name];
   const list = useQuery({
     queryKey: ['patients', q],
     queryFn: () => api<Patient[]>(`/patients?q=${encodeURIComponent(q)}`),
@@ -77,14 +79,16 @@ export function Patients() {
       setPhone('');
       void qc.invalidateQueries({ queryKey: ['patients'] });
     },
-    onError: (e: unknown) =>
+    onError: (e: unknown) => {
+      setFields(e instanceof HttpError ? (e.body.fields ?? {}) : {});
       setResult({
         ok: false,
         text:
           e instanceof HttpError
             ? `${e.message}${e.body.fields ? ' ' + Object.values(e.body.fields).join(' · ') : ''}`
             : 'No se pudo crear.',
-      }),
+      });
+    },
   });
   const hint = idHint(idType, idNumber);
   const phoneNorm = phone ? normalizeEcuadorPhone(phone) : null;
@@ -153,7 +157,13 @@ export function Patients() {
       )}
       {showForm && (
         <Modal title="Nuevo paciente" onClose={() => setShowForm(false)} wide>
-          <form onSubmit={submit} aria-label="Nuevo paciente">
+          <form
+            onSubmit={(event) => {
+              setFields({});
+              submit(event);
+            }}
+            aria-label="Nuevo paciente"
+          >
             <h3>Identificación y datos personales</h3>
             <div className="row">
               <Field label="Tipo de identificación">
@@ -163,7 +173,7 @@ export function Patients() {
                   <option value="PASAPORTE">Pasaporte</option>
                 </select>
               </Field>
-              <Field label="Número">
+              <Field label="Número" error={fieldError('idNumber')}>
                 <input
                   value={idNumber}
                   onChange={(e) => setIdNumber(e.target.value)}
@@ -178,13 +188,13 @@ export function Patients() {
               </p>
             )}
             <div className="row">
-              <Field label="Nombres">
+              <Field label="Nombres" error={fieldError('firstName')}>
                 <input name="firstName" required />
               </Field>
-              <Field label="Apellidos">
+              <Field label="Apellidos" error={fieldError('lastName')}>
                 <input name="lastName" required />
               </Field>
-              <Field label="Fecha de nacimiento">
+              <Field label="Fecha de nacimiento" error={fieldError('birthDate')}>
                 <input name="birthDate" type="date" max={new Date().toISOString().slice(0, 10)} />
               </Field>
               <Field label="Sexo registrado">
@@ -197,7 +207,7 @@ export function Patients() {
               </Field>
             </div>
             <div className="row">
-              <Field label="Teléfono (WhatsApp)">
+              <Field label="Teléfono (WhatsApp)" error={fieldError('phone')}>
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -205,7 +215,7 @@ export function Patients() {
                   inputMode="tel"
                 />
               </Field>
-              <Field label="Correo">
+              <Field label="Correo" error={fieldError('email')}>
                 <input name="email" type="email" />
               </Field>
             </div>
@@ -291,7 +301,7 @@ export function Patients() {
               <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={create.isPending}>
+              <Button type="submit" busy={create.isPending}>
                 Guardar paciente
               </Button>
             </div>
@@ -310,63 +320,71 @@ export function Patients() {
               />
             </Field>
           </div>
-          <span className="muted tiny">{list.data?.length ?? 0} pacientes en esta vista</span>
+          {list.data && (
+            <span className="muted tiny">{list.data.length} pacientes en esta vista</span>
+          )}
         </div>
         <Feedback error={list.error} />
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Paciente</th>
-                <th>Identificación</th>
-                <th>Teléfono</th>
-                <th>Consentimientos</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data?.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <div className="patient-cell">
-                      <span className="avatar">
-                        {p.firstName[0]}
-                        {p.lastName[0]}
-                      </span>
-                      <div>
-                        <Link to={`/pacientes/${p.id}`}>
-                          {p.lastName}, {p.firstName}
-                        </Link>
-                        <div className="muted">{p.email ?? 'Sin correo registrado'}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="mono">
-                    {p.idType === 'PROVISIONAL'
-                      ? 'Identidad por revisar'
-                      : p.idType + ' ' + p.idNumber}
-                    {p.status === 'PENDING_VERIFICATION' && (
-                      <small> · Pendiente de verificación</small>
-                    )}
-                  </td>
-                  <td className="mono">{p.phoneE164 ?? '—'}</td>
-                  <td>
-                    {p.whatsappOptIn && <span className="badge ok">WhatsApp</span>}{' '}
-                    {p.marketingOptIn && <span className="badge accent">Marketing</span>}
-                  </td>
-                </tr>
-              ))}
-              {list.data?.length === 0 && (
+        {list.isLoading ? (
+          <Skeleton label="Cargando pacientes" />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={4} className="muted">
-                    {me?.role === 'SPECIALIST'
-                      ? 'Como especialista solo verá los pacientes con citas o interconsultas asignadas.'
-                      : 'Sin resultados.'}
-                  </td>
+                  <th>Paciente</th>
+                  <th>Identificación</th>
+                  <th>Teléfono</th>
+                  <th>Consentimientos</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {list.data?.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <div className="patient-cell">
+                        <span className="avatar">
+                          {p.firstName[0]}
+                          {p.lastName[0]}
+                        </span>
+                        <div>
+                          <Link to={`/pacientes/${p.id}`}>
+                            {p.lastName}, {p.firstName}
+                          </Link>
+                          <div className="muted">{p.email ?? 'Sin correo registrado'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="mono">
+                      {p.idType === 'PROVISIONAL'
+                        ? 'Identidad por revisar'
+                        : p.idType + ' ' + p.idNumber}
+                      {p.status === 'PENDING_VERIFICATION' && (
+                        <small> · Pendiente de verificación</small>
+                      )}
+                    </td>
+                    <td className="mono">{p.phoneE164 ?? '—'}</td>
+                    <td>
+                      {p.whatsappOptIn && <span className="badge ok">WhatsApp</span>}{' '}
+                      {p.marketingOptIn && <span className="badge accent">Marketing</span>}
+                    </td>
+                  </tr>
+                ))}
+                {list.data?.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      {me?.role === 'SPECIALIST'
+                        ? 'Como especialista solo verá los pacientes con citas o interconsultas asignadas.'
+                        : q
+                          ? 'No hay pacientes que coincidan con la búsqueda.'
+                          : 'Aún no hay pacientes registrados.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

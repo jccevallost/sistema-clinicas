@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
@@ -33,7 +34,9 @@ export function Personnel() {
   const leaveSave = useSave('LEAVE');
   const [member, setMember] = useState<Member | null>(null);
   const [leaveForm, setLeaveForm] = useState(false);
-  const [tab, setTab] = useState('team');
+  const [query, setQuery] = useSearchParams();
+  const tab = query.get('view') === 'leave' ? 'leave' : 'team';
+  const setTab = (view: string) => setQuery({ view });
   const profile = profiles.data?.find((r) => r.memberId === member?.id);
   const name = (id: string | null) =>
     members.data?.find((m) => m.id === id)?.user.fullName ?? 'Profesional';

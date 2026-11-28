@@ -1,6 +1,10 @@
+import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
+import { verify } from '@node-rs/argon2';
+import { z } from 'zod';
 import { visibleDoctors } from '../../common/tenancy/site-access';
-import { createHash } from 'node:crypto';
-import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { createHash, createHmac } from 'node:crypto';
+import { Body, Controller, Get, Header, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { effectiveGrant, type Permission } from '@dental/domain';
 import {
@@ -18,6 +22,11 @@ import { RequirePermission } from '../identity/decorators';
 import { createPatient } from '../patients/create-patient';
 import { writeRecord } from '../practice/application/write-record';
 import { BookingService } from '../scheduling/booking.service';
+
+const RecoveryRequest = z.object({
+  password: z.string().min(1).max(256),
+  legacy: z.boolean().default(false),
+});
 
 function grant(permission: Permission) {
   const ctx = currentTenant();
@@ -70,7 +79,56 @@ export class QuickConsultController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
+    private readonly config: ConfigService,
   ) {}
+
+  @Post('recovery')
+  @Header('Cache-Control', 'no-store')
+  @ApiZodBody(RecoveryRequest)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  recovery(@Body(new ZodPipe(RecoveryRequest)) input: z.infer<typeof RecoveryRequest>) {
+    const ctx = currentTenant();
+    if (
+      !['patient:write', 'clinical:write', 'quote:write', 'schedule:write'].some((permission) =>
+        grant(permission as Permission),
+      ) ||
+      ctx.branches?.scope === 'none'
+    )
+      throw new AppError(403, 'FORBIDDEN', 'Esta cuenta no puede recuperar una consulta local.');
+    return this.prisma.tenant(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: ctx.userId },
+        select: { passwordHash: true, status: true },
+      });
+      if (
+        !user?.passwordHash ||
+        user.status !== 'ACTIVE' ||
+        !(await verify(user.passwordHash, input.password))
+      )
+        throw new AppError(
+          403,
+          'RECOVERY_DENIED',
+          'La contraseña no coincide. Vuelva a intentarlo.',
+        );
+      const scope = [
+        ctx.clinicId,
+        ctx.membershipId,
+        ...(!input.legacy && ctx.branches?.scope ? [ctx.branches.scope] : []),
+      ].join('/');
+      const key = createHmac(
+        'sha256',
+        Buffer.from(this.config.getOrThrow<string>('FIELD_ENCRYPTION_KEY'), 'hex'),
+      )
+        .update('quick-consult-recovery-v1:' + scope)
+        .digest('base64url');
+      await this.audit.record(tx, {
+        action: 'EXPORT',
+        entity: 'quick_consult.recovery',
+        diff: { legacy: input.legacy },
+      });
+      return { scope, key };
+    });
+  }
 
   @Get('context')
   context() {

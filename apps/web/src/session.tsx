@@ -1,12 +1,14 @@
 import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Permission, Role } from '@dental/domain';
+import type { Permission, Role, Scope } from '@dental/domain';
 import { api } from './api';
 
 export type Me = {
   user: { fullName: string; email: string; totpEnabled: boolean };
   activeClinic: { id: string; name: string; brandColors: { primary?: string } };
   role: Role;
+  membershipId: string;
+  grants: Partial<Record<Permission, Scope>>;
   mfaPending: boolean;
   branches: {
     all: boolean;
@@ -39,9 +41,9 @@ export const useSessionActions = () => useContext(SessionActions);
 
 export const can = (me: Me | undefined, p: Permission) => !!me?.permissions.includes(p);
 
-export const fmtDate = (iso: string) =>
+export const fmtDate = (iso: string, timezone = displayZone) =>
   new Intl.DateTimeFormat('es-EC', {
     dateStyle: 'medium',
     timeStyle: 'short',
-    timeZone: displayZone,
+    timeZone: timezone,
   }).format(new Date(iso));

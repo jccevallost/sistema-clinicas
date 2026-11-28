@@ -24,7 +24,6 @@ self.addEventListener('message', (event) => {
           applicationAsset(new URL(s, self.location.origin)),
         ),
       );
-      paths.add(shell);
       // Vite usa modulepreload y un módulo de entorno que no siempre figura en Resource Timing.
       const shellResponse = await fetch(shell, { cache: 'reload' });
       if (!shellResponse.ok) throw new Error('shell');
@@ -35,12 +34,12 @@ self.addEventListener('message', (event) => {
       }
       await Promise.all(
         Array.from(paths, async (path) => {
-          if (path === shell) return cache.put(shell, shellResponse);
           const response = await fetch(path);
           if (!response.ok) throw new Error('asset');
           await cache.put(path, response);
         }),
       );
+      await cache.put(shell, shellResponse);
       event.ports[0]?.postMessage('ready');
     })().catch(() => event.ports[0]?.postMessage('failed')),
   );
@@ -50,7 +49,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
   const path = url.pathname.replace(/\/$/, '') || '/';
   const internal =
-    /^\/(?:agenda|asistente|pacientes|interconsultas|trazabilidad|marketing|operaciones|contacto|presupuestos|personal|nomina|equipo|clinica|cobros|auditoria|herramientas|seguridad)(?:\/|$)/.test(
+    /^\/(?:agenda|asistente|pacientes|interconsultas|trazabilidad|marketing|operaciones|configuracion|contacto|presupuestos|personal|nomina|equipo|clinica|cobros|auditoria|herramientas|seguridad)(?:\/|$)/.test(
       path,
     ) || path === '/';
   const nav = event.request.mode === 'navigate' && (path === shell || internal);
@@ -64,4 +63,15 @@ self.addEventListener('fetch', (event) => {
       return saved || Response.error();
     }),
   );
+});
+
+// Only an unlocked application window can read the encrypted queue or send authenticated requests.
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'consulta-rapida') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window' }).then((clients) => {
+        for (const client of clients) client.postMessage({ type: 'SYNC_QUICK' });
+      }),
+    );
+  }
 });

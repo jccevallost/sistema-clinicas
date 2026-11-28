@@ -1,11 +1,18 @@
 import { Integrations } from './pages/Integrations';
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@dental/ui/tokens.css';
 import './app.css';
-import { api, refresh, refreshUnavailable, setAccessToken, type Session } from './api';
+import {
+  allowNewSession,
+  finishLogout,
+  refresh,
+  refreshUnavailable,
+  setAccessToken,
+  type Session,
+} from './api';
 import { Layout } from './components/Layout';
 import { SessionActions } from './session';
 import { About } from './pages/About';
@@ -47,6 +54,13 @@ const PatientDetail = lazy(() =>
   import('./pages/PatientDetail').then((m) => ({ default: m.PatientDetail })),
 );
 
+try {
+  document.documentElement.dataset.theme =
+    localStorage.getItem('dental.theme') ??
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+} catch {
+  /* Uses the default palette. */
+}
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
@@ -60,7 +74,7 @@ function App() {
   const actions = useMemo(
     () => ({
       logout: () => {
-        void api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+        void finishLogout().catch(() => undefined);
         setAccessToken(null);
         setSession(null);
         queryClient.clear();
@@ -95,7 +109,24 @@ function App() {
             </main>
           }
         />
-        <Route path="*" element={<Login onSession={setSession} />} />
+        <Route
+          path="*"
+          element={
+            <>
+              {(!navigator.onLine || refreshUnavailable) && (
+                <div className="offline-login">
+                  <Link to="/consulta-rapida">Abrir consulta rápida sin conexión</Link>
+                </div>
+              )}
+              <Login
+                onSession={(value) => {
+                  allowNewSession();
+                  setSession(value);
+                }}
+              />
+            </>
+          }
+        />
       </Routes>
     );
   }
@@ -108,7 +139,7 @@ function App() {
         />
         <Route element={<Layout />}>
           <Route index element={<MyDay />} />
-          <Route path="consulta-rapida" element={<QuickConsult />} />
+          <Route path="consulta-rapida" element={null} />
           <Route path="marketing" element={<Marketing />} />
           <Route path="operaciones" element={<Operations />} />
           <Route path="contacto" element={<ContactCenter />} />
@@ -129,7 +160,15 @@ function App() {
           <Route path="herramientas" element={<Tools />} />
           <Route path="seguridad" element={<Security />} />
           <Route path="acerca" element={<About />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route
+            path="*"
+            element={
+              <section className="card">
+                <h1>Página no encontrada</h1>
+                <a href="/">Volver al inicio</a>
+              </section>
+            }
+          />
         </Route>
       </Routes>
     </SessionActions.Provider>

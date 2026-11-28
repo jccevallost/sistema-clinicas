@@ -56,6 +56,7 @@ async function raw<T>(path: string, init: RequestInit = {}, binary = false): Pro
 
 /** Reintenta una vez tras refrescar si el access token venció. */
 export async function api<T>(path: string, init: RequestInit = {}, binary = false): Promise<T> {
+  if (path === '/auth/login' && logoutRequest) await logoutRequest.catch(() => undefined);
   try {
     return await raw<T>(path, init, binary);
   } catch (e) {
@@ -82,10 +83,45 @@ export type Session = {
 };
 
 // Share concurrent refreshes: rotating the same cookie twice revokes its session family.
+const logoutMarker = 'dental.logout-pending';
+let logoutPending = false;
+try {
+  logoutPending = localStorage.getItem(logoutMarker) === 'true';
+} catch {
+  /* session still has a memory fallback */
+}
+let logoutRequest: Promise<void> | null = null;
+export function finishLogout() {
+  if (logoutRequest) return logoutRequest;
+  logoutPending = true;
+  try {
+    localStorage.setItem(logoutMarker, 'true');
+  } catch {
+    /* session still has a memory fallback */
+  }
+  logoutRequest = raw('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(5000) })
+    .then(() => allowNewSession())
+    .finally(() => {
+      logoutRequest = null;
+    });
+  return logoutRequest;
+}
+export function allowNewSession() {
+  logoutPending = false;
+  try {
+    localStorage.removeItem(logoutMarker);
+  } catch {
+    /* persistence optional */
+  }
+}
 export let refreshUnavailable = false;
 let refreshRequest: Promise<Session | null> | null = null;
 export function refresh(): Promise<Session | null> {
   if (refreshRequest) return refreshRequest;
+  if (logoutPending)
+    return finishLogout()
+      .catch(() => undefined)
+      .then(() => null);
   refreshRequest = raw<Session>('/auth/refresh', {
     method: 'POST',
     signal: AbortSignal.timeout(8000),

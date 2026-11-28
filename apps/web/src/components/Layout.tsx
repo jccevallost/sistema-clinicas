@@ -1,312 +1,341 @@
-import { Suspense, useEffect, useState } from 'react';
-import { NavLink, Outlet, Link, useLocation, useNavigate } from 'react-router';
-
-import { ROLE_LABELS, type Permission } from '@dental/domain';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation } from 'react-router';
+import { ROLE_LABELS } from '@dental/domain';
+import { Button, Skeleton } from '@dental/ui';
 import { chooseSite } from '../api';
-import { can, useMe, useSessionActions } from '../session';
-import { Icon, type IconName } from './Icon';
+import { useMe, useSessionActions } from '../session';
+import { useConnection, useVaultStatus } from '../quick/status';
+import { Icon } from './Icon';
+import { GlobalSearch } from './GlobalSearch';
+import { Modal } from './PracticeUI';
+import { currentItem, navigation, prioritize, quickAllowed, shortcuts } from './navigation';
+import './workspace.css';
 
-type Item = {
-  to: string;
-  label: string;
-  icon: IconName;
-  permission?: Permission;
-  anyPermission?: Permission[];
-  allowPending?: boolean;
-  group: string;
-};
-const NAV: Item[] = [
-  { to: '/', label: 'Mi día', icon: 'grid', group: 'CLÍNICA' },
-  {
-    to: '/consulta-rapida',
-    label: 'Consulta rápida',
-    icon: 'tooth',
-    anyPermission: ['clinical:write', 'patient:write', 'quote:write'],
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/agenda',
-    label: 'Agenda',
-    icon: 'calendar',
-    permission: 'schedule:read',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/pacientes',
-    label: 'Pacientes',
-    icon: 'users',
-    permission: 'patient:read_demographics',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/interconsultas',
-    label: 'Interconsultas',
-    icon: 'referral',
-    permission: 'patient:read_clinical',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/trazabilidad',
-    label: 'Trazabilidad',
-    icon: 'layers',
-    permission: 'traceability:write',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/contacto',
-    label: 'Centro de contacto',
-    icon: 'calendar',
-    permission: 'schedule:read',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/asistente',
-    label: 'Asistente',
-    icon: 'spark',
-    permission: 'schedule:read',
-    group: 'CLÍNICA',
-  },
-  {
-    to: '/marketing',
-    label: 'Marketing y campañas',
-    icon: 'referral',
-    permission: 'reports:financial',
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/operaciones',
-    label: 'Operación y resultados',
-    icon: 'grid',
-    anyPermission: [
-      'reports:financial',
-      'billing:collect',
-      'schedule:read',
-      'traceability:write',
-      'patient:write',
-    ],
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/presupuestos',
-    label: 'Presupuestos',
-    icon: 'file',
-    permission: 'quote:write',
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/personal',
-    label: 'Doctores y personal',
-    icon: 'heart',
-    permission: 'config:users',
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/nomina',
-    label: 'Nómina',
-    icon: 'wallet',
-    permission: 'reports:financial',
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/cobros',
-    label: 'Cobro con Deuna',
-    icon: 'wallet',
-    permission: 'billing:collect',
-    group: 'GESTIÓN',
-  },
-  {
-    to: '/equipo',
-    label: 'Equipo y roles',
-    icon: 'users',
-    permission: 'config:users',
-    group: 'ADMINISTRACIÓN',
-  },
-  {
-    to: '/configuracion/integraciones',
-    label: 'Integraciones',
-    icon: 'grid',
-    permission: 'config:clinic',
-    group: 'ADMINISTRACIÓN',
-  },
-  {
-    to: '/clinica',
-    label: 'Clínica y módulos',
-    icon: 'settings',
-    permission: 'config:clinic',
-    group: 'ADMINISTRACIÓN',
-  },
-  {
-    to: '/auditoria',
-    label: 'Auditoría',
-    icon: 'shield',
-    permission: 'audit:read',
-    group: 'ADMINISTRACIÓN',
-  },
-  { to: '/herramientas', label: 'Escáner y validadores', icon: 'search', group: 'ADMINISTRACIÓN' },
-  {
-    to: '/seguridad',
-    label: 'Seguridad (2FA)',
-    icon: 'shield',
-    allowPending: true,
-    group: 'ADMINISTRACIÓN',
-  },
-  { to: '/acerca', label: 'Acerca de', icon: 'info', allowPending: true, group: 'ADMINISTRACIÓN' },
-];
+const QuickConsult = lazy(() =>
+  import('../pages/QuickConsult').then((module) => ({ default: module.QuickConsult })),
+);
+
+function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
+  function toggle() {
+    const value = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = value;
+    try {
+      localStorage.setItem('dental.theme', value);
+    } catch {
+      /* preference is optional */
+    }
+    setDark(!dark);
+  }
+  return { dark, toggle };
+}
+
 export function Layout() {
   const me = useMe();
-
   const { logout } = useSessionActions();
   const location = useLocation();
-  const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const [offline, setOffline] = useState(!navigator.onLine);
+  const online = useConnection();
+  const { vaults, missing } = useVaultStatus();
+  const { dark, toggle } = useTheme();
+  const [nextSite, setNextSite] = useState<string | null>(null);
+  const intentionalReload = useRef(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const [search, setSearch] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [mini, setMini] = useState(() => localStorage.getItem('dental.sidebar') === 'mini');
+  const isQuick = location.pathname === '/consulta-rapida';
+  const [visitedQuick, markQuick] = useState(isQuick);
   useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
+    if (isQuick) markQuick(true);
+    drawer.current?.close();
+    setSearch(false);
+  }, [location.key, isQuick]);
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        drawer.current?.close();
+        setSearch((open) => !open);
+      }
     };
-  }, []);
-  if (me.isLoading) return <p style={{ padding: 24 }}>Cargando su espacio de trabajo…</p>;
-  if (!me.data) return <p className="alert">No se pudo cargar su sesión.</p>;
+    if (me.data && !me.data.mfaPending) window.addEventListener('keydown', keyboard);
+    return () => window.removeEventListener('keydown', keyboard);
+  }, [me.data]);
   const data = me.data;
-  const items = NAV.filter(
-    (i) =>
-      (data.mfaPending ? i.allowPending : true) &&
-      (!i.permission || can(data, i.permission)) &&
-      (!i.anyPermission || i.anyPermission.some((p) => can(data, p))),
-  );
+  const ownerKey = data ? data.activeClinic.id + '/' + data.membershipId : undefined;
+  const pending = vaults
+    .filter((row) => ownerKey && (row.id === ownerKey || row.id.startsWith(ownerKey + '/')))
+    .reduce((total, row) => total + row.queued, 0);
+  const hasPending = pending > 0 || missing;
+  useEffect(() => {
+    if (!hasPending) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!intentionalReload.current) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasPending]);
+
+  if (me.isLoading)
+    return (
+      <div className="content">
+        <Skeleton rows={4} label="Cargando su espacio de trabajo" />
+      </div>
+    );
+  if (!data) return <p className="alert">No se pudo cargar su sesión.</p>;
+  function switchSite(id: string) {
+    intentionalReload.current = true;
+    chooseSite(id);
+    window.location.reload();
+  }
+  const menu = navigation(data);
+  const items = menu.flatMap((group) => group.items);
+  const active = currentItem(location.pathname, location.search, items);
+  const navItems = shortcuts(data, items);
   const initials = data.user.fullName
     .split(' ')
-    .filter((s) => !s.includes('.'))
+    .filter((word) => !word.includes('.'))
     .slice(0, 2)
-    .map((s) => s[0])
+    .map((word) => word[0])
     .join('');
+  const site = data.branches.sites.find((site) => site.id === data.branches.scope);
+  const localPending =
+    ownerKey && vaults.some((row) => row.queued && row.id === ownerKey + '/' + data.branches.scope);
+  const otherSites = data.branches.sites.flatMap((branch) => {
+    const count = vaults.find((vault) => vault.id === ownerKey + '/' + branch.id)?.queued ?? 0;
+    return branch.id !== data.branches.scope && count ? [{ ...branch, count }] : [];
+  });
+  const allowQuick = !data.mfaPending && quickAllowed(data);
+  const status = missing
+    ? 'Revisar el espacio local'
+    : [
+        !online ? 'Sin conexión' : '',
+        pending
+          ? pending + ' ' + (pending === 1 ? 'consulta por enviar' : 'consultas por enviar')
+          : online
+            ? 'Todo sincronizado'
+            : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+  const mobileSearchTitle = 'Buscar en la clínica';
+  const clinicName = data.activeClinic.name.split(' — ')[0];
+  const fallback = <Skeleton rows={4} label="Cargando módulo" />;
+  const brand = (
+    <Link className="clinic-brand" to="/">
+      <span className="brand-symbol">
+        <Icon name="tooth" size={24} />
+      </span>
+      <strong>{clinicName}</strong>
+    </Link>
+  );
+  const menuLinks = (
+    <div className="sidebar-links">
+      {prioritize(data, menu, navItems).map((group) => (
+        <div className="sidebar-group" key={group.name}>
+          {group.name && group.items.length > 1 && <p className="nav-group">{group.name}</p>}
+          {group.items.map((item) => (
+            <Link
+              to={item.to}
+              key={item.to}
+              title={item.label}
+              aria-label={item.label}
+              aria-current={active?.to === item.to ? 'page' : undefined}
+            >
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div
-      className="shell"
+      className={'shell dental-shell' + (mini ? ' shell-mini' : '')}
       style={
         data.activeClinic.brandColors.primary
-          ? { ['--accent' as string]: data.activeClinic.brandColors.primary }
+          ? { ['--clinic-accent' as string]: data.activeClinic.brandColors.primary }
           : undefined
       }
     >
       <a className="skip-link" href="#contenido">
         Saltar al contenido
       </a>
-      <nav className="side" aria-label="Menú principal">
-        <Link className="clinic-brand" to="/">
-          <span className="brand-symbol">
-            <Icon name="tooth" size={27} />
-          </span>
-          <span>
-            <strong>{data.activeClinic.name.split(' — ')[0]}</strong>
-            <small>GESTIÓN ODONTOLÓGICA</small>
-          </span>
-        </Link>
-        <div className="sidebar-links">
-          {items.map((i, index) => (
-            <div key={i.to}>
-              {index === 0 || items[index - 1]?.group !== i.group ? (
-                <p className="nav-group">{i.group}</p>
-              ) : null}
-              <NavLink to={i.to} end={i.to === '/'}>
-                <Icon name={i.icon} />
-                <span>{i.label}</span>
-                {i.to === '/asistente' && <span className="nav-tag">Beta</span>}
-              </NavLink>
-            </div>
-          ))}
-        </div>
-        <div className="sidebar-foot">
-          <Icon name="shield" size={17} />
-          <span>
-            Espacio seguro de la clínica<small>Demo · entorno local</small>
-          </span>
-        </div>
+      <nav className="side desktop-side" aria-label="Menú principal">
+        {brand}
+        {menuLinks}
+        <button
+          className="sidebar-toggle icon-button"
+          type="button"
+          onClick={() => {
+            localStorage.setItem('dental.sidebar', mini ? 'full' : 'mini');
+            setMini(!mini);
+          }}
+          aria-label={mini ? 'Expandir menú' : 'Contraer menú'}
+          title={mini ? 'Expandir menú' : 'Contraer menú'}
+        >
+          <Icon name="panel" />
+        </button>
       </nav>
-      <div className="workspace">
-        <header className="top">
-          <div className="breadcrumb">
-            Mi espacio <span>/</span>
-            <strong>
-              {NAV.find((i) => i.to === location.pathname)?.label ?? 'Ficha del paciente'}
-            </strong>
+      <dialog
+        ref={drawer}
+        className="mobile-drawer"
+        aria-label="Menú de navegación"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) drawer.current?.close();
+        }}
+      >
+        <div className="drawer-body">
+          <div className="drawer-header">
+            {brand}
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Cerrar menú"
+              onClick={() => drawer.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
           </div>
-          <form
-            className="global-search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              navigate(`/pacientes?q=${encodeURIComponent(search)}`);
+          <nav
+            className="side"
+            aria-label="Menú principal"
+            onClick={(event) => {
+              if ((event.target as Element).closest('a')) drawer.current?.close();
             }}
           >
-            <Icon name="search" size={18} />
-            <input
-              aria-label="Buscar paciente global"
-              placeholder="Buscar un paciente…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </form>
+            {menuLinks}
+          </nav>
+          <div className="drawer-footer">
+            <button
+              className="icon-button"
+              type="button"
+              aria-label={dark ? 'Modo claro' : 'Modo oscuro'}
+              onClick={toggle}
+            >
+              <Icon name={dark ? 'sun' : 'moon'} />
+            </button>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Salir"
+              onClick={() => {
+                drawer.current?.close();
+                if (hasPending) setConfirmLogout(true);
+                else logout();
+              }}
+            >
+              <Icon name="logout" />
+            </button>
+          </div>
+        </div>
+      </dialog>
+      <div className="workspace">
+        <header className="top">
+          <button
+            type="button"
+            className="icon-button mobile-menu-button"
+            aria-label="Abrir menú"
+            aria-haspopup="dialog"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <Icon name="menu" />
+          </button>
+          <nav aria-label="Ruta de navegación" className="breadcrumb">
+            <Link to="/">Inicio</Link>
+            {location.pathname !== '/' && (
+              <>
+                <Icon name="chevron" size={13} />
+                {location.pathname.startsWith('/pacientes/') ? (
+                  <>
+                    <Link to="/pacientes">Pacientes</Link>
+                    <Icon name="chevron" size={13} />
+                    <strong>Ficha del paciente</strong>
+                  </>
+                ) : (
+                  <strong>{active?.label ?? 'Página no encontrada'}</strong>
+                )}
+              </>
+            )}
+          </nav>
           <div className="top-actions">
+            {!data.mfaPending && (
+              <button
+                type="button"
+                className="icon-button search-trigger"
+                onClick={() => setSearch(true)}
+                aria-label={mobileSearchTitle}
+              >
+                <Icon name="search" size={18} />
+                <span>Buscar</span>
+                <kbd>Ctrl/⌘ K</kbd>
+              </button>
+            )}
             {data.branches.sites.length > 0 && (
               <label className="site-picker">
-                <Icon name="settings" size={17} />
+                <Icon name="building" size={16} />
                 <select
                   aria-label="Sucursal activa"
                   value={data.branches.scope}
-                  onChange={(e) => {
-                    chooseSite(e.target.value);
-                    window.location.reload();
-                  }}
+                  onChange={(event) =>
+                    hasPending ? setNextSite(event.target.value) : switchSite(event.target.value)
+                  }
                 >
                   {data.branches.all && <option value="all">Todas las sucursales</option>}
-                  {data.branches.sites.map((site) => (
-                    <option key={site.id} value={site.id}>
-                      {site.name}
+                  {data.branches.sites.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
                     </option>
                   ))}
                 </select>
               </label>
             )}
-            {can(data, 'schedule:read') && (
+            {allowQuick && (
               <Link
-                className="icon-button"
-                to="/asistente"
-                aria-label="Avisos y controles pendientes"
+                className={'sync-indicator ' + (!online || hasPending ? 'sync-attention' : '')}
+                to="/consulta-rapida#pendientes"
+                title={status}
               >
-                <Icon name="bell" />
+                <Icon name={online ? 'sync' : 'offline'} size={17} />
+                <span>{status}</span>
               </Link>
             )}
-            <span className="top-divider" />
-            <span className="avatar">{initials}</span>
+            <button
+              type="button"
+              className="icon-button desktop-action"
+              aria-label={dark ? 'Modo claro' : 'Modo oscuro'}
+              onClick={toggle}
+            >
+              <Icon name={dark ? 'sun' : 'moon'} size={17} />
+            </button>
+            <span className="avatar" aria-label={data.user.fullName}>
+              {initials}
+            </span>
             <div className="user-label">
               <strong>{data.user.fullName}</strong>
               <small>{ROLE_LABELS[data.role]}</small>
             </div>
-            <button className="icon-button" aria-label="Salir" title="Salir" onClick={logout}>
+            <button
+              type="button"
+              className="icon-button desktop-action"
+              aria-label="Salir"
+              title="Salir"
+              onClick={() => (hasPending ? setConfirmLogout(true) : logout())}
+            >
               <Icon name="logout" size={18} />
             </button>
           </div>
         </header>
         <main className="content" id="contenido">
-          {data.branches.sites.some(
-            (s) =>
-              s.id === data.branches.scope &&
-              s.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone,
-          ) && (
+          {site && site.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
             <p className="muted small">
-              Los horarios corresponden a{' '}
-              {data.branches.sites.find((s) => s.id === data.branches.scope)?.timezone}. Tu
-              dispositivo usa {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-            </p>
-          )}
-          {offline && (
-            <p role="status" className="note warning">
-              Sin conexión. Trabaja en la <Link to="/consulta-rapida">consulta rápida local</Link>{' '}
-              para sincronizar al volver.
+              Los horarios corresponden a {site.timezone}. Tu dispositivo usa{' '}
+              {Intl.DateTimeFormat().resolvedOptions().timeZone}.
             </p>
           )}
           {data.mfaPending && (
@@ -314,15 +343,94 @@ export function Layout() {
               Active la verificación en dos pasos. <Link to="/seguridad">Activar</Link>
             </p>
           )}
-          <Suspense fallback={<p className="card">Cargando módulo…</p>}>
-            <Outlet />
-          </Suspense>
+          {allowQuick && isQuick && !!otherSites.length && (
+            <section
+              className="card offline-sites"
+              aria-label="Consultas pendientes en otras sucursales"
+            >
+              <strong>Pendientes en otras sucursales</strong>
+              <div className="row">
+                {otherSites.map((branch) => (
+                  <Button
+                    key={branch.id}
+                    variant="secondary"
+                    onClick={() => setNextSite(branch.id)}
+                  >
+                    {branch.name} · {branch.count}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
+          {allowQuick && (isQuick || visitedQuick || localPending) && (
+            <div className="quick-host" hidden={!isQuick}>
+              <Suspense fallback={fallback}>
+                <QuickConsult />
+              </Suspense>
+            </div>
+          )}
+          {(!isQuick || !allowQuick) && (
+            <Suspense fallback={fallback}>
+              {isQuick ? (
+                <p className="alert">La consulta rápida no está disponible con esta cuenta.</p>
+              ) : (
+                <Outlet />
+              )}
+            </Suspense>
+          )}
         </main>
         <footer className="workspace-footer">
           <span>{data.activeClinic.name}</span>
-          <span>Diseñado para cuidar cada detalle.</span>
         </footer>
       </div>
+      {!data.mfaPending && (
+        <nav className="bottom-nav" aria-label="Accesos rápidos">
+          {navItems.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              aria-current={item.to === active?.to ? 'page' : undefined}
+            >
+              <Icon name={item.icon} size={19} />
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {search && <GlobalSearch me={data} items={items} onClose={() => setSearch(false)} />}
+      {nextSite && (
+        <Modal
+          title="Cambiar de sucursal con consultas pendientes"
+          onClose={() => setNextSite(null)}
+        >
+          <p>
+            Las consultas pendientes siguen en el espacio local de la sucursal donde las guardaste.
+          </p>
+          <div className="row">
+            <Button variant="secondary" onClick={() => setNextSite(null)}>
+              Quedarme en esta sucursal
+            </Button>
+            <Button onClick={() => switchSite(nextSite)}>Cambiar de sucursal</Button>
+          </div>
+        </Modal>
+      )}
+      {confirmLogout && (
+        <Modal title="Hay consultas pendientes" onClose={() => setConfirmLogout(false)}>
+          <p>
+            Las consultas siguen cifradas en este navegador. Podrás enviarlas cuando vuelvas a
+            iniciar sesión y desbloquees el espacio. Borrar los datos del sitio antes de sincronizar
+            las elimina.
+          </p>
+          <div className="row">
+            <Button variant="secondary" onClick={() => setConfirmLogout(false)}>
+              Seguir en el panel
+            </Button>
+            <Button variant="danger" onClick={logout}>
+              Cerrar sesión
+            </Button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

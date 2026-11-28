@@ -45,9 +45,9 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Mi día' })).toBeVisible();
     for (const item of [
       'Pacientes',
-      'Equipo y roles',
-      'Clínica y módulos',
-      'Cobro con Deuna',
+      'Usuarios y roles',
+      'Clínica y sucursales',
+      'Cobros',
       'Auditoría',
     ])
       await expect(nav(page, item)).toBeVisible();
@@ -55,7 +55,7 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   });
 
   await test.step('3. Seguridad: la verificación en dos pasos queda disponible como opción', async () => {
-    await nav(page, 'Seguridad (2FA)').click();
+    await nav(page, 'Seguridad').click();
     await expect(page.getByText('Opcional; recomendada para el Dueño')).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Activar verificación en dos pasos' }),
@@ -106,7 +106,7 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   });
 
   await test.step('8. Equipo: roles, 2FA y alta de una persona (usuarios ilimitados)', async () => {
-    await nav(page, 'Equipo y roles').click();
+    await nav(page, 'Usuarios y roles').click();
     await expect(page.getByText('Rosa Recepción')).toBeVisible();
     const form = page.getByRole('form', { name: 'Agregar persona' });
     await form.getByLabel('Nombre completo').fill('Dra. Lucía Endodoncia');
@@ -120,24 +120,24 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   });
 
   await test.step('9. Clínica: marca propia y módulos; sin Financiero, el cobro queda bloqueado', async () => {
-    await nav(page, 'Clínica y módulos').click();
+    await nav(page, 'Clínica y sucursales').click();
     await page.getByLabel('Color de la marca').fill('#0f7b6c');
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(page.getByRole('status')).toContainText('guardados');
     await page.getByLabel('Módulo Financiero').uncheck();
     await expect(page.getByRole('status')).toContainText('Financiero desactivado');
     await shot(page, 'clinica-modulos');
-    await nav(page, 'Cobro con Deuna').click();
+    await nav(page, 'Cobros').click();
     await page.getByRole('button', { name: 'Generar QR de cobro' }).click();
     await expect(page.getByRole('alert')).toContainText('no está activo');
     await shot(page, 'cobro-bloqueado-sin-modulo');
-    await nav(page, 'Clínica y módulos').click();
+    await nav(page, 'Clínica y sucursales').click();
     await page.getByLabel('Módulo Financiero').check();
     await expect(page.getByRole('status')).toContainText('Financiero activado');
   });
 
-  await test.step('10. Cobro con Deuna: QR, pago del paciente y aviso firmado', async () => {
-    await nav(page, 'Cobro con Deuna').click();
+  await test.step('10. Cobros: QR, pago del paciente y aviso firmado', async () => {
+    await nav(page, 'Cobros').click();
     await page.getByLabel('Monto (USD)').fill('120.50');
     await page.getByRole('button', { name: 'Generar QR de cobro' }).click();
     await expect(page.getByAltText('Código QR de pago Deuna')).toBeVisible();
@@ -189,7 +189,7 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
     await expect(selector.locator('option')).toHaveCount(2);
     await shot(page, 'especialista-dos-sucursales');
     await selector.selectOption({ label: 'Isabela' });
-    await expect(page.locator('.clinic-brand strong')).toHaveText('Clínica Visual');
+    await expect(page.locator('.desktop-side .clinic-brand strong')).toHaveText('Clínica Visual');
     await nav(page, 'Pacientes').click();
     await expect(
       page.getByText('solo verá los pacientes con citas o interconsultas asignadas'),

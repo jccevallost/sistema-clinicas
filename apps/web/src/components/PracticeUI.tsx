@@ -23,12 +23,12 @@ export type Resources = {
   }[];
   chairs: { id: string; name: string; site: { id: string; name: string; timezone: string } }[];
 };
-export function useResources() {
+export function useResources(enabled = true) {
   const { data: me } = useMe();
   return useQuery({
     queryKey: ['resources'],
     queryFn: () => api<Resources>('/practice/resources'),
-    enabled: can(me, 'schedule:read'),
+    enabled: enabled && can(me, 'schedule:read'),
   });
 }
 export function useRecords<K extends RecordKind>(kind: K, patientId?: string, enabled = true) {
@@ -84,6 +84,7 @@ export function Modal({
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
+    d.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
   }, []);
   return (
     <dialog
@@ -93,10 +94,20 @@ export function Modal({
       className={`modal ${wide ? 'wide' : ''}`}
       aria-labelledby={id}
       onCancel={onClose}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        )
+          onClose();
+      }}
     >
       <div className="modal-head">
         <div>
-          <span className="eyebrow">ESPACIO DE TRABAJO</span>
           <h2 id={id}>{title}</h2>
         </div>
         <button type="button" className="icon-button" aria-label="Cerrar" onClick={onClose}>
@@ -107,7 +118,15 @@ export function Modal({
     </dialog>
   );
 }
-export function Empty({ title, text }: { title: string; text: string }) {
+export function Empty({
+  title,
+  text,
+  action,
+}: {
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="empty">
       <span className="empty-icon">
@@ -115,6 +134,7 @@ export function Empty({ title, text }: { title: string; text: string }) {
       </span>
       <h3>{title}</h3>
       <p>{text}</p>
+      {action}
     </div>
   );
 }

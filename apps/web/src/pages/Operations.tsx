@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { can, useMe } from '../session';
 import { api } from '../api';
@@ -20,44 +20,56 @@ export function Operations() {
     clinic.data?.modules.some((item) => item.moduleCode === m && item.enabled);
   const tabs = [
     {
+      id: 'report',
       label: 'Analítica',
       show: can(me, 'reports:financial') && enabled('FINANCE'),
       view: ManagementReport,
     },
     {
+      id: 'ai',
       label: 'Reportes IA',
       show: can(me, 'reports:financial') && enabled('FINANCE'),
       view: ReportChat,
     },
     {
+      id: 'invoice',
       label: 'Comprobantes',
       show: can(me, 'billing:collect') && enabled('FINANCE'),
       view: ExternalInvoices,
     },
     {
+      id: 'cash',
       label: 'Caja y gastos',
       show: can(me, 'billing:collect') && enabled('FINANCE'),
       view: CashBook,
     },
     {
+      id: 'inventory',
       label: 'Inventario',
       show: can(me, 'traceability:write') && enabled('FINANCE'),
       view: Inventory,
     },
     {
+      id: 'lab',
       label: 'Laboratorio',
       show: can(me, 'traceability:write') && enabled('TRACE'),
       view: Laboratory,
     },
-    { label: 'Chat interno', show: can(me, 'patient:read_demographics'), view: TeamChat },
     {
+      id: 'chat',
+      label: 'Chat interno',
+      show: can(me, 'patient:read_demographics'),
+      view: TeamChat,
+    },
+    {
+      id: 'import',
       label: 'Importar pacientes',
       show: can(me, 'patient:write') && me?.role !== 'SPECIALIST',
       view: PatientImport,
     },
   ].filter((x) => x.show);
-  const [selected, setSelected] = useState('');
-  const active = tabs.find((t) => t.label === selected) ?? tabs[0];
+  const [query, setQuery] = useSearchParams();
+  const active = tabs.find((t) => t.id === query.get('view')) ?? tabs[0];
   const Panel = active?.view;
   return (
     <div className="stack">
@@ -79,7 +91,7 @@ export function Operations() {
                 key={t.label}
                 aria-current={t === active ? 'page' : undefined}
                 className={t === active ? 'active' : ''}
-                onClick={() => setSelected(t.label)}
+                onClick={() => setQuery({ view: t.id })}
               >
                 {t.label}
               </button>

@@ -1528,3 +1528,31 @@ it('guarda cada línea con su pieza, orden y precio y la aísla por sucursal baj
     await reader.end();
   }
 });
+
+it('exige sesión y contraseña para entregar una clave de recuperación aislada por membresía', async () => {
+  const url = '/api/v1/quick-consult/recovery';
+  await http.post(url).send({ password }).expect(401);
+  await http
+    .post(url)
+    .set(auth())
+    .send({ password: 'Incorrecta para la recuperación' })
+    .expect(403);
+  const ownerKey = await http.post(url).set(auth()).send({ password }).expect(201);
+  await http
+    .post(url)
+    .set(auth('RECEPTION'))
+    .send({ password })
+    .expect(201)
+    .expect((response) => {
+      expect(response.body.scope).not.toBe(ownerKey.body.scope);
+      expect(response.body.key).not.toBe(ownerKey.body.key);
+    });
+  expect(ownerKey.headers['cache-control']).toBe('no-store');
+  expect(ownerKey.body.key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const events = await owner.query(
+    "SELECT diff FROM audit_logs WHERE clinic_id=$1 AND entity='quick_consult.recovery'",
+    [clinic],
+  );
+  expect(events.rows).toHaveLength(2);
+  expect(events.rows.map((event) => event.diff)).toEqual([{ legacy: false }, { legacy: false }]);
+});

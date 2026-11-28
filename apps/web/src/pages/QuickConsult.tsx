@@ -1,7 +1,9 @@
 import { siteInstant } from '@dental/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { hasPlatformAuthenticator } from '../quick/passkey';
+import { useConnection, useVaultStatus } from '../quick/status';
 import { Button, Field } from '@dental/ui';
 import {
   addDays,
@@ -11,11 +13,12 @@ import {
   type QuickConsultReceipt,
 } from '@dental/shared';
 import { api, HttpError } from '../api';
-import { errorText, Feedback, money } from '../components/PracticeUI';
+import { errorText, Feedback, Modal, money } from '../components/PracticeUI';
 import { fmtDate } from '../session';
 import { Icon } from '../components/Icon';
 import {
-  listVaults,
+  enableVaultPasskey,
+  signalBackgroundSync,
   openVault,
   prepareOfflineShell,
   vaultId,
@@ -25,24 +28,10 @@ import {
   type PatientSnapshot,
   type QueuedConsult,
   type VaultContents,
-  type VaultInfo,
+  type RecoveryKey,
 } from '../quick/vault';
 import './quick-consult.css';
 import { ClinicalNote } from '../quick/ClinicalNote';
-
-function useConnection() {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
-  return online;
-}
 
 export function QuickNotes({ patientId }: { patientId: string }) {
   const snapshot = useQuery({
@@ -81,18 +70,39 @@ export function QuickConsult({ offlineOnly = false }: { offlineOnly?: boolean })
       key={!recovering && context.data ? vaultId(context.data) : 'local'}
       onRecover={recovering || offlineOnly ? undefined : () => setRecovering(true)}
       current={offlineOnly || recovering ? undefined : context.data}
+      account={recovering ? context.data : undefined}
     />
   );
 }
 
-function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover?: () => void }) {
+function Workspace({
+  current,
+  onRecover,
+  account,
+}: {
+  current?: ConsultContext;
+  onRecover?: () => void;
+  account?: ConsultContext;
+}) {
   const online = useConnection();
   const qc = useQueryClient();
-  const [vaults, setVaults] = useState<VaultInfo[]>([]);
+  const stored = useVaultStatus();
+  const vaults = account
+    ? stored.vaults.filter((row) => row.id === account.clinicId + '/' + account.memberId)
+    : stored.vaults;
+  const missing = stored.missing;
+  const location = useLocation();
   const [selectedVault, setSelectedVault] = useState(current ? vaultId(current) : '');
   const [vault, setVault] = useState<OpenVault | null>(null);
   const [secret, setSecret] = useState('');
+  const [password, setPassword] = useState('');
+  const [recover, setRecover] = useState(false);
+  const [enableRecovery, setEnableRecovery] = useState(false);
+  const [biometric, setBiometric] = useState(false);
+  const [retryAfter, setRetryAfter] = useState(0);
+  const failures = useRef(0);
   const [pending, setPending] = useState(false);
+  const unlocking = useRef(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [edit, setEdit] = useState<QueuedConsult | null>(null);
@@ -116,14 +126,23 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
     };
   }, []);
   useEffect(() => {
-    listVaults()
-      .then((list) => {
-        if (!mounted.current) return;
-        setVaults(list);
-        if (!current && list[0]) setSelectedVault(list[0].id);
+    setSelectedVault((previous) => previous || vaults[0]?.id || '');
+  }, [vaults]);
+  useEffect(() => {
+    let active = true;
+    void hasPlatformAuthenticator()
+      .then((supported) => {
+        if (active) setBiometric(supported);
       })
-      .catch(() => setError('El navegador no permite almacenamiento local.'));
-  }, [current]);
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (location.hash === '#pendientes')
+      document.getElementById(available ? 'pendientes' : 'desbloqueo')?.scrollIntoView();
+  }, [location.key, location.hash, available]);
   const change = useCallback((apply: (data: VaultContents) => VaultContents) => {
     const action = writes.current.then(async () => {
       const prev = latest.current;
@@ -150,7 +169,9 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
     setSyncing(true);
     setError('');
     try {
-      const live = await api<ConsultContext>('/quick-consult/context');
+      const live = await api<ConsultContext>('/quick-consult/context', {
+        signal: AbortSignal.timeout(12000),
+      });
       const saved = latest.current.contents.context;
       const legacy =
         !saved.siteId && live.clinicId === saved.clinicId && live.memberId === saved.memberId;
@@ -171,6 +192,7 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
           const receipt = await api<QuickConsultReceipt>('/quick-consult/sync', {
             method: 'POST',
             body: JSON.stringify(job.body),
+            signal: AbortSignal.timeout(15000),
           });
           await change((d) => ({
             ...d,
@@ -188,12 +210,25 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
           await change((d) => ({
             ...d,
             queue: d.queue.map((j) =>
-              j.body.operationId === job.body.operationId ? { ...j, conflict: errorText(e) } : j,
+              j.body.operationId === job.body.operationId
+                ? {
+                    ...j,
+                    conflict:
+                      e instanceof HttpError
+                        ? errorText(e)
+                        : 'No se pudo conectar. La consulta se conserva en este dispositivo y se reintentará.',
+                    conflictCode: e.body.code,
+                  }
+                : j,
             ),
           }));
         }
       }
+      failures.current = 0;
+      setRetryAfter(0);
     } catch (e) {
+      failures.current += 1;
+      setRetryAfter(Date.now() + Math.min(120000, 2000 * 2 ** Math.min(failures.current - 1, 6)));
       if (mounted.current)
         setError(
           e instanceof HttpError && e.status === 401
@@ -208,20 +243,56 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
   const firstPending = contents?.queue.find((j) => !j.conflict)?.body.operationId;
   useEffect(() => {
     if (!online || !firstPending) return;
-    void sync();
-    const timer = window.setInterval(() => void sync(), 30000);
-    return () => window.clearInterval(timer);
-  }, [sync, online, firstPending]);
-  const registered = vaults.some((v) => v.id === selectedVault);
-  async function unlock(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+    const timer = window.setTimeout(() => void sync(), Math.max(0, retryAfter - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [sync, online, firstPending, retryAfter]);
+  useEffect(() => {
+    if (!firstPending || !available) return;
+    void signalBackgroundSync().catch(() => undefined);
+    const onWake = (event: MessageEvent) => {
+      if (event.data?.type === 'SYNC_QUICK' && Date.now() >= retryAfter) void sync();
+    };
+    navigator.serviceWorker?.addEventListener('message', onWake);
+    return () => navigator.serviceWorker?.removeEventListener('message', onWake);
+  }, [sync, firstPending, available, retryAfter]);
+  const selectedInfo = vaults.find((v) => v.id === selectedVault);
+  useEffect(() => {
+    if (current || !contents?.queue.length) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [current, contents?.queue.length]);
+  const registered = !!selectedInfo;
+  async function unlock(method: 'phrase' | 'recovery' | 'passkey') {
+    if (unlocking.current) return;
+    unlocking.current = true;
     setError('');
     setPending(true);
     try {
       if (!selectedVault || (!registered && !current))
         throw new Error('Seleccione un espacio local.');
-      if (current && online) await prepareOfflineShell();
-      const opened = await openVault(selectedVault, secret, current);
+      if (current && online && !registered) await prepareOfflineShell();
+      const needsKey =
+        !!(current || account) &&
+        online &&
+        (method === 'recovery' || enableRecovery || !registered);
+      const recovery = needsKey
+        ? await api<RecoveryKey>('/quick-consult/recovery', {
+            method: 'POST',
+            body: JSON.stringify({ password, legacy: !!account }),
+          })
+        : undefined;
+      const opened = await openVault(
+        selectedVault,
+        method === 'passkey'
+          ? { passkey: true }
+          : method === 'recovery' && recovery
+            ? { recovery, newPhrase: secret }
+            : { phrase: secret, initial: current, recovery },
+      );
       const items = current
         ? {
             context: current,
@@ -231,22 +302,74 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
             queue: [
               ...opened.contents.queue,
               ...(latest.current.contents?.queue ?? []).filter(
-                (j) =>
-                  !opened.contents.queue.some((old) => old.body.operationId === j.body.operationId),
+                (job) =>
+                  !opened.contents.queue.some(
+                    (old) => old.body.operationId === job.body.operationId,
+                  ),
               ),
             ],
           }
         : opened.contents;
-      const next = current ? await writeVault(opened, items) : opened;
+      const next = await writeVault(opened, items);
       latest.current = { vault: next, contents: next.contents };
       setVault(next);
       setSecret('');
-      setNotice('Espacio local desbloqueado.');
-      setVaults(await listVaults());
-    } catch (e) {
-      setError(errorText(e));
+      setPassword('');
+      setRecover(false);
+      setEnableRecovery(false);
+      void navigator.storage?.persist?.().catch(() => undefined);
+      if ((current || account) && online && registered)
+        void prepareOfflineShell().catch(() => undefined);
+      setNotice(
+        method === 'recovery'
+          ? 'Espacio recuperado. La nueva frase ya está activa.'
+          : 'Espacio local desbloqueado.',
+      );
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      unlocking.current = false;
+      setPending(false);
+    }
+  }
+
+  async function activatePasskey() {
+    const currentVault = latest.current.vault;
+    if (!currentVault) return;
+    setError('');
+    setPending(true);
+    try {
+      const next = await enableVaultPasskey(currentVault);
+      latest.current = { vault: next, contents: next.contents };
+      setVault(next);
+      setNotice('Desbloqueo del dispositivo activado.');
+    } catch (error) {
+      setError(errorText(error));
     } finally {
       setPending(false);
+    }
+  }
+
+  async function dropAppointment(job: QueuedConsult) {
+    const { appointment, ...body } = job.body;
+    if (!appointment) return;
+    if (body.patient.mode === 'existing' && !body.note && !body.quote) {
+      setError('Agregue una evolución o un presupuesto para guardar la consulta sin cita.');
+      return;
+    }
+    try {
+      await change((data) => ({
+        ...data,
+        queue: data.queue.map((item) =>
+          item.body.operationId === body.operationId ? { name: item.name, body } : item,
+        ),
+      }));
+      setEdit(null);
+      setFormKey((k) => k + 1);
+      setRetryAfter(0);
+      setNotice('La consulta se guardó sin cita.');
+    } catch (error) {
+      setError(errorText(error));
     }
   }
   async function lock() {
@@ -266,22 +389,33 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
     <div className={'stack quick-workspace' + (!current ? ' quick-offline' : '')}>
       <header className="page-head">
         <div>
-          <span className="eyebrow">ATENCIÓN CLÍNICA</span>
           <h1>Consulta rápida</h1>
           <p className="lead">Paciente, evolución, presupuesto y próxima cita en una sola vista.</p>
         </div>
-        <span className={'badge ' + (online ? 'ok' : 'accent')}>
-          {online ? 'Con conexión' : 'Sin conexión'}
-        </span>
+        {!current && (
+          <span className={'badge ' + (online ? 'ok' : 'accent')}>
+            {online ? 'Con conexión' : 'Sin conexión'}
+          </span>
+        )}
       </header>
       <Feedback error={error || undefined} success={notice || undefined} />
+      {missing && (
+        <p className="alert" role="alert">
+          Este navegador indicaba que había consultas pendientes, pero el espacio local ya no está
+          disponible.
+        </p>
+      )}
       {!current && online && (
         <a href="/consulta-rapida" className="back-link">
           Volver al panel e iniciar sesión
         </a>
       )}
       {!available ? (
-        <details className="card" open={!current || undefined}>
+        <details
+          id="desbloqueo"
+          className="card"
+          open={!current || location.hash === '#pendientes' || undefined}
+        >
           <summary>
             <strong>
               {current
@@ -291,7 +425,8 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
           </summary>
           <p className="muted small">
             Se guardan cifrados los pacientes que elijas y las consultas pendientes. Necesitarás la
-            misma frase para recuperarlos.
+            frase para desbloquearlos sin red. Borrar los datos del sitio antes de sincronizar
+            elimina las consultas pendientes.
           </p>
           {current && vaults.some((v) => v.id === current.clinicId + '/' + current.memberId) && (
             <p>
@@ -300,12 +435,21 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
               </button>
             </p>
           )}
-          <form className="form-grid" onSubmit={unlock}>
+          <form
+            className="form-grid"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void unlock(recover ? 'recovery' : 'phrase');
+            }}
+          >
             {!current && (
               <Field label="Espacio de trabajo">
                 <select
                   value={selectedVault}
-                  onChange={(e) => setSelectedVault(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedVault(e.target.value);
+                    setSecret('');
+                  }}
                   required
                 >
                   <option value="">Seleccione su clínica y usuario</option>
@@ -319,7 +463,11 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
             )}
             <Field
               label={
-                registered ? 'Frase de desbloqueo' : 'Crear frase local (mínimo 12 caracteres)'
+                recover
+                  ? 'Nueva frase local (mínimo 12 caracteres)'
+                  : registered
+                    ? 'Frase de desbloqueo'
+                    : 'Crear frase local (mínimo 12 caracteres)'
               }
             >
               <input
@@ -332,12 +480,65 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
                 onChange={(e) => setSecret(e.target.value)}
               />
             </Field>
+            {(current || account) && online && (!registered || recover || enableRecovery) && (
+              <Field label="Contraseña de la cuenta">
+                <input
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </Field>
+            )}
             <div className="quick-action">
-              <Button disabled={pending || (!current && !registered)}>
-                {pending ? 'Preparando…' : registered ? 'Desbloquear' : 'Activar modo sin conexión'}
+              <Button busy={pending} disabled={!current && !registered}>
+                {recover
+                  ? 'Recuperar consultas'
+                  : registered
+                    ? 'Desbloquear'
+                    : 'Activar modo sin conexión'}
               </Button>
             </div>
           </form>
+          <div className="row">
+            {(current || account) && online && selectedInfo?.canRecover && (
+              <button
+                className="text-button"
+                disabled={pending}
+                onClick={() => {
+                  setRecover(!recover);
+                  setSecret('');
+                  setPassword('');
+                }}
+              >
+                {recover ? 'Usar la frase actual' : 'Olvidé mi frase'}
+              </button>
+            )}
+            {(current || account) && online && registered && !recover && (
+              <button
+                className="text-button"
+                disabled={pending}
+                onClick={() => setEnableRecovery(!enableRecovery)}
+              >
+                {enableRecovery
+                  ? 'Cancelar configuración'
+                  : selectedInfo.canRecover
+                    ? 'Actualizar recuperación con mi frase'
+                    : 'Activar recuperación con mi frase actual'}
+              </button>
+            )}
+            {selectedInfo?.hasPasskey && (
+              <Button
+                type="button"
+                variant="ghost"
+                busy={pending}
+                onClick={() => void unlock('passkey')}
+              >
+                Desbloquear con el dispositivo
+              </Button>
+            )}
+          </div>
         </details>
       ) : (
         <div className="quick-status">
@@ -346,6 +547,17 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
             <strong>Guardado local cifrado</strong>
             <span>{vault.info.label}</span>
           </div>
+          {biometric && vault.info.canRecover && !vault.info.hasPasskey && (
+            <Button
+              variant="ghost"
+              type="button"
+              busy={pending}
+              disabled={syncing}
+              onClick={() => void activatePasskey()}
+            >
+              Activar huella o Face ID
+            </Button>
+          )}
           <button className="link-btn" onClick={() => void lock()} disabled={syncing || pending}>
             Bloquear
           </button>
@@ -406,20 +618,21 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
               Abrir ficha sincronizada
             </Link>
           )}
-          <section className="card">
+          <section className="card" id="pendientes" aria-labelledby="pending-heading">
             <div className="page-head">
               <div>
-                <h2>Consultas pendientes</h2>
+                <h2 id="pending-heading">Consultas pendientes</h2>
                 <p className="muted small">
                   {contents.queue.length} pendientes · Las citas ocupan el horario al sincronizar.
                 </p>
               </div>
               <Button
                 variant="secondary"
-                disabled={!online || syncing || !firstPending}
+                busy={syncing}
+                disabled={!online || !firstPending}
                 onClick={() => void sync()}
               >
-                {syncing ? 'Sincronizando…' : 'Sincronizar ahora'}
+                Sincronizar ahora
               </Button>
             </div>
             {contents.queue.map((j) => (
@@ -437,8 +650,33 @@ function Workspace({ current, onRecover }: { current?: ConsultContext; onRecover
                         document.getElementById('quick-form')?.scrollIntoView();
                       }}
                     >
-                      Corregir consulta
+                      {j.body.appointment &&
+                      [
+                        'SCHEDULE_CONFLICT',
+                        'ON_LEAVE',
+                        'APPOINTMENT_EXPIRED',
+                        'DOCTOR_UNAVAILABLE',
+                        'CHAIR_INVALID',
+                      ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT')
+                        ? 'Elegir otra hora'
+                        : 'Corregir consulta'}
                     </button>
+                    {j.body.appointment &&
+                      [
+                        'SCHEDULE_CONFLICT',
+                        'ON_LEAVE',
+                        'APPOINTMENT_EXPIRED',
+                        'DOCTOR_UNAVAILABLE',
+                        'CHAIR_INVALID',
+                      ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT') && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => void dropAppointment(j)}
+                        >
+                          Guardar sin cita
+                        </Button>
+                      )}
                   </>
                 ) : (
                   <span className="badge accent">Pendiente</span>
@@ -474,6 +712,7 @@ function ConsultForm({
   removeCache,
   submit,
 }: FormProps) {
+  const [remove, setRemove] = useState<string | null>(null);
   const prior = initial?.body;
   const existing = prior?.patient.mode === 'existing' ? prior.patient.id : '';
   const newPerson = prior?.patient.mode === 'new' ? prior.patient.details : undefined;
@@ -674,15 +913,31 @@ function ConsultForm({
                   </button>
                 )}
                 {canCache && cachedPatient && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() =>
-                      void removeCache(patient.id).catch((e) => setLocalError(errorText(e)))
-                    }
-                  >
+                  <button type="button" className="link-btn" onClick={() => setRemove(patient.id)}>
                     Retirar copia local
                   </button>
+                )}
+                {remove && (
+                  <Modal
+                    title="Retirar la ficha de este dispositivo"
+                    onClose={() => setRemove(null)}
+                  >
+                    <p>
+                      La ficha dejará de estar disponible sin conexión en este navegador. Puedes
+                      volver a prepararla desde la clínica.
+                    </p>
+                    <Button
+                      variant="danger"
+                      type="button"
+                      onClick={() => {
+                        const id = remove;
+                        setRemove(null);
+                        void removeCache(id).catch((error) => setLocalError(errorText(error)));
+                      }}
+                    >
+                      Retirar copia local
+                    </Button>
+                  </Modal>
                 )}
               </div>
             )}

@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -406,10 +407,10 @@ function Conversation({ thread, onClose }: { thread: Thread; onClose: () => void
 export function ContactCenter() {
   const { data: me } = useMe(),
     qc = useQueryClient();
-  const [tab, setTab] = useState(
-      new URLSearchParams(location.search).get('view') === 'inbox' ? 'inbox' : 'hours',
-    ),
-    [opened, setOpened] = useState<Thread | null>(null),
+  const [query, setQuery] = useSearchParams();
+  const tab = query.get('view') ?? 'hours';
+  const setTab = (view: string) => setQuery({ view });
+  const [opened, setOpened] = useState<Thread | null>(null),
     [target, setTarget] = useState<Candidate | null>(null);
   const status = useQuery({
     queryKey: ['contact-status'],

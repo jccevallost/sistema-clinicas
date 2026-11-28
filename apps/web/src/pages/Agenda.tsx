@@ -1,7 +1,7 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams, Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Field } from '@dental/ui';
+import { Button, Field, Skeleton } from '@dental/ui';
 import { siteInstant, type PracticeRecord } from '@dental/shared';
 import { api } from '../api';
 import { can, useMe } from '../session';
@@ -14,6 +14,7 @@ import {
   Feedback,
   Modal,
   Status,
+  STATUS,
   useRecords,
   useResources,
   useSave,
@@ -221,7 +222,7 @@ export function Agenda() {
   const [params, setParams] = useSearchParams();
   const activeZone = me?.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
   const [selectedDay, setDay] = useState('');
-  const day = selectedDay || localDay(new Date(), activeZone);
+  const day = selectedDay || params.get('day') || localDay(new Date(), activeZone);
   const [doctor, setDoctor] = useState('all');
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [show, setShow] = useState(params.has('nuevo'));
@@ -234,6 +235,19 @@ export function Agenda() {
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
   });
+  const linkedAppointment = params.get('cita');
+  useEffect(() => {
+    if (!linkedAppointment) return;
+    const found = appointments.data?.find((row) => row.id === linkedAppointment);
+    if (found) {
+      setSelected(found);
+      setDay('');
+      setParams(
+        { day: params.get('day') ?? localDay(new Date(found.data.startsAt), activeZone) },
+        { replace: true },
+      );
+    }
+  }, [activeZone, appointments.data, linkedAppointment, params, setParams]);
   const save = useSave('APPOINTMENT');
   const doctors = resources.data?.doctors.filter((d) => doctor === 'all' || d.id === doctor) ?? [];
   const rows = (appointments.data ?? [])
@@ -293,7 +307,7 @@ export function Agenda() {
             >
               <Icon name="chevron" />
             </button>
-            <Button variant="secondary" onClick={() => setDay('')}>
+            <Button variant="secondary" onClick={() => setDay(localDay(new Date(), activeZone))}>
               Hoy
             </Button>
             <input
@@ -326,7 +340,19 @@ export function Agenda() {
         </div>
         <Feedback error={appointments.error ?? resources.error ?? patients.error} />
         {appointments.isLoading ? (
-          <p className="empty">Cargando agenda…</p>
+          <Skeleton label="Cargando agenda" />
+        ) : !rows.length && !appointments.error ? (
+          <Empty
+            title="Aún no hay citas en esta fecha"
+            text="Cambia la fecha o agenda una atención."
+            action={
+              can(me, 'schedule:write') ? (
+                <Button type="button" onClick={() => setShow(true)}>
+                  Crear cita
+                </Button>
+              ) : undefined
+            }
+          />
         ) : view === 'calendar' && doctors.length > 0 ? (
           <div className="table-wrap">
             <div className="schedule-grid" style={{ '--doctors': doctors.length } as CSSProperties}>
@@ -369,6 +395,14 @@ export function Agenda() {
                       return (
                         <button
                           className={`schedule-event ${i % 2 ? 'purple' : ''} ${a.data.status === 'CANCELLED' ? 'cancelled' : ''}`}
+                          data-compact={a.data.minutes < 30 ? 'true' : undefined}
+                          aria-label={
+                            patientName(a.patientId) +
+                            ' · ' +
+                            timeLabel(a.data.startsAt, zone(a.data.chairId)) +
+                            ' · ' +
+                            a.data.reason
+                          }
                           style={{ top, height: Math.min(a.data.minutes * 1.5 - 3, 990 - top) }}
                           key={a.id}
                           onClick={() => {
@@ -380,19 +414,7 @@ export function Agenda() {
                           <small>
                             {timeLabel(a.data.startsAt, zone(a.data.chairId))} · {a.data.reason}
                           </small>
-                          {a.data.minutes >= 45 && (
-                            <small>
-                              {a.data.status === 'SCHEDULED'
-                                ? 'Por confirmar'
-                                : a.data.status === 'CONFIRMED'
-                                  ? 'Confirmada'
-                                  : a.data.status === 'CHECKED_IN'
-                                    ? 'En clínica'
-                                    : a.data.status === 'COMPLETED'
-                                      ? 'Completada'
-                                      : 'Cancelada'}
-                            </small>
-                          )}
+                          {a.data.minutes >= 45 && <small>{STATUS[a.data.status]}</small>}
                         </button>
                       );
                     })}
@@ -538,7 +560,10 @@ export function Agenda() {
                   <Button
                     variant="secondary"
                     disabled={save.isPending}
-                    onClick={() => void change('CANCELLED')}
+                    onClick={() => {
+                      if (window.confirm('¿Cancelar esta cita y liberar el horario?'))
+                        void change('CANCELLED');
+                    }}
                   >
                     Cancelar cita
                   </Button>

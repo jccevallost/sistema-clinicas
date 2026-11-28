@@ -4,10 +4,12 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { z } from 'zod';
 import { AppModule } from './app.module';
 
 /** Arma la app con la misma configuración en producción, pruebas E2E y generación de OpenAPI. */
 export async function createApp(opts: { logger?: false } = {}) {
+  z.config(z.locales.es());
   // rawBody: las firmas de webhooks (Deuna) se verifican sobre el cuerpo sin parsear.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,

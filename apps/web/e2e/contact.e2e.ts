@@ -13,7 +13,7 @@ test('reserva de campaña desde el portal, confirmación, cambio de hora y atrib
   await page.getByLabel('Correo electrónico').fill(fx.emails.owner);
   await page.getByLabel('Contraseña').fill(fx.password);
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
-  await page.getByRole('link', { name: 'Centro de contacto', exact: true }).click();
+  await page.getByRole('link', { name: 'Disponibilidad', exact: true }).click();
   await page.getByRole('button', { name: 'Configurar horario' }).first().click();
   const modal = page.getByRole('dialog');
   await modal.getByLabel('Sillón asignado').selectOption({ index: 1 });

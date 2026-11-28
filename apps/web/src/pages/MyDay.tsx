@@ -1,3 +1,4 @@
+import { Metric, Skeleton } from '@dental/ui';
 import { Link, Navigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { type ModuleCode } from '@dental/domain';
@@ -60,9 +61,8 @@ export function MyDay() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">TU CLÍNICA, EN EQUILIBRIO</span>
           <h1>Mi día</h1>
-          <p className="lead">Cada atención cuenta. Así va tu clínica hoy.</p>
+          <p className="lead">Agenda, controles y seguimiento en la sucursal activa.</p>
         </div>
         <div className="page-actions">
           {can(me, 'clinical:write') && (
@@ -91,12 +91,11 @@ export function MyDay() {
       )}
       <section className="card welcome-banner">
         <div>
-          <span className="eyebrow">BIENVENIDO A TU ESPACIO</span>
-          <h2>Hola, {first}. Un buen día para cuidar.</h2>
+          <h2>Hola, {first}</h2>
           <p>
             {rows.length
-              ? `Tienes ${rows.length} atenciones en agenda y ${pending.length} controles por coordinar. Tu equipo tiene todo a mano para acompañar a cada paciente.`
-              : 'Organiza las atenciones de hoy y da continuidad al cuidado de tus pacientes, desde un solo lugar.'}
+              ? `Tienes ${rows.length} atenciones en agenda y ${pending.length} controles por coordinar.`
+              : 'Revisa la agenda para preparar las próximas atenciones.'}
           </p>
         </div>
         <div className="welcome-graphic">
@@ -138,16 +137,16 @@ export function MyDay() {
               : 'Acceso según tu rol',
           },
         ].map((s) => (
-          <div className="card stat-card" key={s.label}>
-            <div>
-              <div className="stat-label">{s.label}</div>
-              <div className="stat">{s.value}</div>
-              <small>{s.sub}</small>
-            </div>
-            <span className={`stat-icon ${s.color}`}>
-              <Icon name={s.icon} />
-            </span>
-          </div>
+          <Metric
+            key={s.label}
+            label={s.label}
+            value={
+              appointments.isLoading ? <Skeleton label={'Cargando ' + s.label} rows={1} /> : s.value
+            }
+            period={dateLabel(today)}
+            variation={s.sub}
+            icon={<Icon name={s.icon} />}
+          />
         ))}
       </div>
       <Feedback error={appointments.error ?? patients.error ?? recalls.error} />

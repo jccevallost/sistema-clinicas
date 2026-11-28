@@ -21,9 +21,9 @@
 .quick-status {
   justify-content: space-between;
   padding: 0.9rem 1rem;
-  border: 1px solid #bed7cd;
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: #f0f8f4;
+  background: var(--ok-soft);
 }
 .quick-status span,
 .quick-snapshot span {
@@ -33,7 +33,7 @@
   align-self: end;
 }
 .quick-snapshot {
-  background: #f4f8f7;
+  background: var(--surface-alt);
   padding: 1rem;
   border-radius: 0.75rem;
 }
@@ -46,7 +46,7 @@
 }
 .quick-option {
   padding: 0.85rem 1rem;
-  border: 1px solid #d2ddd9;
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
   cursor: pointer;
   font-weight: 600;
@@ -56,7 +56,7 @@
   height: 1.15rem;
 }
 .quick-job {
-  border-top: 1px solid #d6e2de;
+  border-top: 1px solid var(--border);
   padding: 0.8rem 0;
 }
 .quick-job .alert {

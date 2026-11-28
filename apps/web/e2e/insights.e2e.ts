@@ -10,7 +10,7 @@ test('el dueño registra un comprobante y obtiene gráficos de facturación y pr
   await page.getByLabel('Correo electrónico').fill(fx.emails.owner);
   await page.getByLabel('Contraseña').fill(fx.password);
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
-  await page.getByRole('link', { name: 'Operación y resultados' }).click();
+  await page.getByRole('link', { name: 'Reportes', exact: true }).click();
   await page.getByRole('button', { name: 'Comprobantes', exact: true }).click();
   await page.getByLabel('Número de comprobante').fill('COM-' + fx.tag);
   await page.getByLabel('Tratamiento 1').fill('Implantes');

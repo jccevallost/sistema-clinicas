@@ -2795,6 +2795,50 @@
         ]
       }
     },
+    "/api/v1/quick-consult/recovery": {
+      "post": {
+        "operationId": "QuickConsultController_recovery",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "legacy": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "consulta rápida"
+        ]
+      }
+    },
     "/api/v1/quick-consult/context": {
       "get": {
         "operationId": "QuickConsultController_context",

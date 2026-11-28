@@ -1,5 +1,8 @@
 ## Sin publicar — 2026-11-28
 
+- Bloque E. Menú lateral contraíble y navegación móvil por rol, búsqueda por teclado de pacientes, citas y pantallas, modo claro y oscuro con acento de la clínica y estados de carga y validación.
+- La consulta rápida muestra la cola en el panel, reintenta el envío con intervalos crecientes y permite conservar la evolución ante un choque de agenda. La frase se puede recuperar con sesión y confirmación de contraseña. Los dispositivos con WebAuthn PRF pueden habilitar el desbloqueo local.
+
 - Bloque D. Citas, presupuestos, líneas y vacaciones tienen tablas propias. La migración reversible conserva identificadores, versiones, vínculos clínicos y centavos. PostgreSQL impide citas superpuestas por profesional y sillón.
 - La agenda registra la llegada, el paso por sillón y la atención completada. El portal, recepción y la consulta sin conexión comparten el servicio de reservas. Los borradores guardados con los estados anteriores siguen sincronizando.
 
