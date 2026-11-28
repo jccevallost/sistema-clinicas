@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { LoginDto, SwitchClinicDto, TotpVerifyDto } from '@dental/shared';
+import { z } from 'zod';
 import type { Env } from '../../common/config/env';
 import { ApiZodBody, ZodPipe } from '../../common/http/zod';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
@@ -22,6 +23,7 @@ type Res = {
 
 export const REFRESH_COOKIE = 'rt';
 const COOKIE_PATH = '/api/v1/auth';
+const refreshCookie = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
 
 @ApiTags('autenticación')
 @Controller('auth')
@@ -75,15 +77,22 @@ export class AuthController {
   async refresh(@Req() req: Req, @Res({ passthrough: true }) res: Res) {
     return this.respond(
       res,
-      await this.auth.refresh(req.cookies?.[REFRESH_COOKIE], this.client(req)),
+      await this.auth.refresh(
+        refreshCookie.safeParse(req.cookies?.[REFRESH_COOKIE]).data,
+        this.client(req),
+      ),
     );
   }
 
   @Public()
   @Post('logout')
   @HttpCode(204)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async logout(@Req() req: Req, @Res({ passthrough: true }) res: Res) {
-    await this.auth.logout(req.cookies?.[REFRESH_COOKIE], this.client(req));
+    await this.auth.logout(
+      refreshCookie.safeParse(req.cookies?.[REFRESH_COOKIE]).data,
+      this.client(req),
+    );
     res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
   }
 

@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService, type Tx } from '../../common/database/prisma.service';
 import { AppError } from '../../common/http/app-error';
+import { ApiZodBody } from '../../common/http/zod';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { Public, RequirePermission } from '../identity/decorators';
 import { AdTags, recordTouch, attachTouch, campaign } from './marketing';
@@ -45,6 +46,8 @@ import {
 } from './booking';
 
 const SlotChoice = z.object({ memberId: z.uuid(), startsAt: z.iso.datetime({ offset: true }) });
+const RequestCode = z.object({ phone: mobile });
+const VerifyCode = z.object({ challengeId: z.uuid(), code: z.string().regex(/^\d{6}$/) });
 const Booking = SlotChoice.extend({
   requestId: z.uuid(),
   verification: z.string().min(1).max(900),
@@ -259,25 +262,26 @@ export class BookingController {
 
   @Public()
   @Post('public/:clinicId/phone')
+  @ApiZodBody(RequestCode)
   @Throttle({ default: { limit: 8, ttl: 60000 } })
   @Header('Cache-Control', 'no-store')
   issueCode(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
-    return this.portalPhone.issue(clinicId, z.object({ phone: mobile }).parse(body).phone);
+    return this.portalPhone.issue(clinicId, RequestCode.parse(body).phone);
   }
 
   @Public()
   @Post('public/:clinicId/phone/verify')
+  @ApiZodBody(VerifyCode)
   @Throttle({ default: { limit: 15, ttl: 60000 } })
   @Header('Cache-Control', 'no-store')
   verifyCode(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
-    const input = z
-      .object({ challengeId: z.uuid(), code: z.string().regex(/^\d{6}$/) })
-      .parse(body);
+    const input = VerifyCode.parse(body);
     return this.portalPhone.verify(clinicId, input.challengeId, input.code);
   }
 
   @Public()
   @Post('public/:clinicId/reserve')
+  @ApiZodBody(Booking)
   @Header('Cache-Control', 'no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   reserve(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
@@ -444,6 +448,7 @@ export class BookingController {
 
   @Public()
   @Post('public/:clinicId/manage')
+  @ApiZodBody(Manage)
   @Header('Cache-Control', 'no-store')
   manage(@Param('clinicId', ParseUUIDPipe) clinicId: string, @Body() body: unknown) {
     const dto = Manage.parse(body),

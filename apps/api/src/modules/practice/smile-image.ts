@@ -28,23 +28,30 @@ export function mediaTypeOf(bytes: Buffer) {
 }
 
 export async function generateSmile(
-  key: string,
-  model: string,
+  destination: { project: string; region: string; model: string; token: string },
   source: { bytes: Buffer; mediaType: string },
-  appearance: 'TONE' | 'ALIGNMENT',
+  appearance: 'TONE' | 'ALIGNMENT' | 'VENEERS' | 'DESIGN',
 ) {
-  const instruction =
-    appearance === 'TONE'
-      ? 'make the visible teeth one natural shade lighter'
-      : 'illustrate a subtle cosmetic alignment of the visible smile';
-  const prompt = `Create one illustrative aesthetic preview for a dental consultation: ${instruction}. Preserve the identity, expression, gums, lips, face and background. This illustration is not a treatment prediction. Output only the image.`;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const instructions = {
+    TONE: 'illustrate a slightly lighter tooth shade',
+    ALIGNMENT: 'illustrate subtle alignment',
+    VENEERS: 'illustrate a cosmetic veneer appearance',
+    DESIGN: 'illustrate a conservative smile design',
+  };
+  const prompt =
+    'Produce one illustrative aesthetic rendering of this mouth crop. ' +
+    instructions[appearance] +
+    '. Preserve the framing, gums and lips. Output only the image.';
+  const { region, project, model, token } = destination;
+  if (region !== 'us' && region !== 'eu')
+    throw new AppError(503, 'SMILE_REGION', 'Configure una jurisdicción compatible con el modelo.');
+  const url = `https://aiplatform.${region}.rep.googleapis.com/v1/projects/${encodeURIComponent(project)}/locations/${region}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'POST',
       signal: AbortSignal.timeout(75_000),
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: JSON.stringify({
         contents: [
           {

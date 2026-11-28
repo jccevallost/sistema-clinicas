@@ -38,6 +38,7 @@ export const fileMetadata = {
 export abstract class StoragePort {
   abstract prepare(bytes: Buffer, mime: string): Promise<PreparedFile>;
   abstract write(tx: Tx, record: FileRecord, file: PreparedFile): Promise<{ id: string }>;
+  abstract transferPortalFiles(tx: Tx, fromPatient: string, toPatient: string): Promise<void>;
   abstract read(
     tx: Tx,
     patientId: string,
@@ -117,17 +118,49 @@ export class LocalStorageAdapter extends StoragePort {
       sha256: createHash('sha256').update(bytes).digest('hex'),
     };
   }
-  async write(tx: Tx, record: FileRecord, file: PreparedFile) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'files:' + record.patientId},0))`;
+  private async lockPatient(tx: Tx, patientId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'files:' + patientId},0))`;
+  }
+  private async checkQuota(tx: Tx, patientIds: string[], incoming: number) {
     const usage = await tx.clinicalArtifact.aggregate({
-      where: { patientId: record.patientId },
+      where: { patientId: { in: patientIds } },
       _sum: { byteLength: true },
     });
     if (
-      (usage._sum.byteLength ?? 0) + file.bytes.length >
+      (usage._sum.byteLength ?? 0) + incoming >
       this.config.getOrThrow<number>('PATIENT_FILE_QUOTA_BYTES')
     )
       throw new AppError(413, 'PATIENT_QUOTA', 'Se alcanzó la cuota de archivos del paciente.');
+  }
+  async transferPortalFiles(tx: Tx, fromPatient: string, toPatient: string) {
+    const ids = [fromPatient, toPatient].sort();
+    for (const id of ids) await this.lockPatient(tx, id);
+    const files = await tx.clinicalArtifact.findMany({
+      where: { patientId: fromPatient },
+      select: { details: true },
+    });
+    if (files.some((file) => (file.details as { source?: string })?.source !== 'patient-portal'))
+      throw new AppError(
+        409,
+        'REVIEW_CLINICAL',
+        'Hay archivos clínicos que requieren conciliación profesional.',
+      );
+    await this.checkQuota(tx, ids, 0);
+    await tx.clinicalArtifact.updateMany({
+      where: { patientId: fromPatient },
+      data: { patientId: toPatient },
+    });
+  }
+  async write(tx: Tx, record: FileRecord, file: PreparedFile) {
+    await this.lockPatient(tx, record.patientId);
+    if (
+      !(await tx.patient.findFirst({
+        where: { id: record.patientId, deletedAt: null },
+        select: { id: true },
+      }))
+    )
+      throw new AppError(404, 'PATIENT_NOT_FOUND', 'Ficha no disponible.');
+    await this.checkQuota(tx, [record.patientId], file.bytes.length);
     return tx.clinicalArtifact.create({
       data: {
         ...record,

@@ -31,14 +31,12 @@ export const envSchema = z
       .string()
       .regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/)
       .optional(),
-    GEMINI_VERTEX_REGION: z
-      .string()
-      .regex(/^[a-z]+-[a-z]+[0-9]+$/)
-      .optional(),
+    GEMINI_VERTEX_REGION: z.enum(['us', 'eu']).optional(),
     AI_IMAGE_REGION_NOTE: z.string().min(3).optional(),
     AI_IMAGE_DESTINATION_COUNTRY: z.string().min(2).max(100).optional(),
+    AI_IMAGE_CLINICAL_AGREEMENT_REF: z.string().trim().min(4).max(180).optional(),
     SMILE_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
-    SMILE_IMAGE_USD: z.coerce.number().min(0).default(0.067),
+    SMILE_IMAGE_USD: z.coerce.number().min(0).default(0.07392),
     JWT_SECRET: z.string().min(32),
     JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
@@ -109,7 +107,6 @@ export const envSchema = z
     PAYMENT_PROVIDER: z.enum(['simulator']).default('simulator'),
     INVOICING_PROVIDER: z.enum(['simulator']).default('simulator'),
     LLM_PROVIDER: z.enum(['disabled', 'anthropic']).default('disabled'),
-    GEMINI_IMAGE_API_KEY: z.string().optional(),
     GEMINI_IMAGE_MODEL: z.string().optional(),
     ANTHROPIC_API_KEY: z.string().optional(),
     ANTHROPIC_MODEL: z.string().optional(),

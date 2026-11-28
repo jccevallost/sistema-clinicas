@@ -182,6 +182,10 @@ it('aísla los registros, rechaza datos clínicos para recepción y asigna pacie
       (r: { id: string }) => r.id,
     ),
   ).toContain(patientId);
+  await http
+    .get('/api/v1/patients/' + otherPatient)
+    .set(auth('SPECIALIST'))
+    .expect(404);
   const mark = await create(
     'DENTAL',
     { patientId, data: { tooth: 16, surface: 'O', condition: 'CARIES', state: 'PLANNED' } },
@@ -1101,10 +1105,185 @@ it('conserva la misma respuesta de reserva ante una identificación nueva o ya r
     ).rows[0].count,
   ).toBe(before);
   const pending = (
-    await owner.query("SELECT status FROM patients WHERE clinic_id=$1 AND first_name='Intake'", [
-      clinic,
-    ])
+    await owner.query(
+      "SELECT id,id_type,status FROM patients WHERE clinic_id=$1 AND first_name='Intake'",
+      [clinic],
+    )
   ).rows;
   expect(pending).toHaveLength(2);
   expect(pending.every((row) => row.status === 'PENDING_VERIFICATION')).toBe(true);
+  const provisional = pending.find((row) => row.id_type === 'PROVISIONAL');
+  const review = '/api/v1/patients/' + provisional.id + '/verify-identity';
+  const identity = {
+    idType: first.rows[0].id_type,
+    idNumber: first.rows[0].id_number,
+    confirmed: true,
+  };
+  await http.post(review).set(auth('RECEPTION')).send(identity).expect(409);
+  await http
+    .post(review)
+    .set(auth('RECEPTION'))
+    .send({ ...identity, linkExisting: true })
+    .expect(201);
+  expect(Object.keys(await reserve(8, identity.idType, identity.idNumber, '0994115588'))).toEqual([
+    'token',
+  ]);
+});
+
+it('minimiza la foto, exige consentimiento clínico vigente y contabiliza una sola generación por variante', async () => {
+  const { ConfigService } = await import('@nestjs/config'),
+    { SmileCloud } = await import('../src/modules/practice/application/smile-service'),
+    { default: sharp } = await import('sharp');
+  const config = app.get(ConfigService),
+    cloud = app.get(SmileCloud),
+    base = '/api/v1/patients/' + patientId + '/artifacts';
+  const settings = {
+    GEMINI_VERTEX_PROJECT: 'demo-local',
+    GEMINI_VERTEX_REGION: 'us',
+    AI_IMAGE_DESTINATION_COUNTRY: 'Estados Unidos',
+    AI_IMAGE_REGION_NOTE: 'Cuenta de prueba con proveedor simulado',
+    AI_IMAGE_CLINICAL_AGREEMENT_REF: 'Prueba local con datos sintéticos',
+    SMILE_DAILY_LIMIT: 1,
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map((k) => [k, config.get(k)]));
+  for (const [k, v] of Object.entries(settings)) config.set(k, v);
+  const original = await sharp({
+    create: { width: 3000, height: 800, channels: 3, background: '#a97068' },
+  })
+    .jpeg()
+    .withMetadata({ orientation: 1 })
+    .toBuffer();
+  const output = await sharp({
+    create: { width: 600, height: 200, channels: 3, background: '#997067' },
+  })
+    .png()
+    .toBuffer();
+  const remote = vi
+    .spyOn(cloud, 'render')
+    .mockImplementation(async (_policy, _bytes, _appearance, confirmConsent) => {
+      await confirmConsent();
+      return { mediaType: 'image/png', bytes: output };
+    });
+  try {
+    const photo = (
+      await http
+        .post(base + '/files')
+        .set(auth())
+        .field('kind', 'PHOTO')
+        .field('title', 'Foto sintética')
+        .field('stage', 'BEFORE')
+        .attach('file', original, { filename: 'test.jpg', contentType: 'image/jpeg' })
+        .expect(201)
+    ).body;
+    expect(photo.scanStatus).toBe('UNSCANNED');
+    const saved = (
+      await http
+        .get(base + '/' + photo.id + '/content')
+        .set(auth())
+        .expect(200)
+    ).body;
+    expect((await sharp(saved).metadata()).exif).toBeUndefined();
+    const input = {
+      consentId: randomUUID(),
+      authorized: true,
+      appearance: 'TONE',
+      crop: { x: 0.15, y: 0.5, width: 0.7, height: 0.3 },
+    };
+    const request = (body: object, ip = '10.14.1.3') =>
+      http
+        .post(base + '/' + photo.id + '/smile')
+        .set({ ...auth(), 'X-Forwarded-For': ip })
+        .send(body);
+    await request(input).expect(403);
+    expect(remote).not.toHaveBeenCalled();
+    await http
+      .post(base + '/smile-consent')
+      .set(auth('RECEPTION'))
+      .send({ granted: true })
+      .expect(403);
+    const { id } = (
+      await http
+        .post(base + '/smile-consent')
+        .set(auth())
+        .send({ granted: true })
+        .expect(201)
+    ).body;
+    const good = { ...input, consentId: id };
+    config.set('AI_IMAGE_CLINICAL_AGREEMENT_REF', '');
+    await request(good).expect(503);
+    expect((await http.get(base).set(auth()).expect(200)).body).toMatchObject({
+      smileEnabled: false,
+      smileConsent: null,
+      canRevokeConsent: true,
+    });
+    expect(remote).not.toHaveBeenCalled();
+    config.set('AI_IMAGE_CLINICAL_AGREEMENT_REF', settings.AI_IMAGE_CLINICAL_AGREEMENT_REF);
+    const result = (await request(good).expect(201)).body;
+    expect((await request(good).expect(201)).body.id).toBe(result.id);
+    expect(remote).toHaveBeenCalledTimes(1);
+    const crop = await sharp(remote.mock.calls[0]![1]).metadata();
+    expect(crop.width).toBe(1024);
+    expect(crop.height).toBeLessThan(240);
+    expect(crop.exif).toBeUndefined();
+    const image = (
+      await http
+        .get(base + '/' + result.id + '/content')
+        .set(auth())
+        .expect(200)
+    ).body;
+    const marked = await sharp(image).metadata();
+    expect(marked.height).toBeGreaterThan(800);
+    await request({ ...good, appearance: 'ALIGNMENT' }).expect(429);
+    const usage = (await http.get('/api/v1/integrations/smile').set(auth()).expect(200)).body;
+    expect(usage.generated).toBeGreaterThan(0);
+    expect(usage.estimated).toBeGreaterThan(0);
+    await http
+      .post(base + '/smile-consent')
+      .set(auth())
+      .send({ granted: false })
+      .expect(201);
+    await request(good, '10.14.1.4').expect(403);
+    config.set('SMILE_DAILY_LIMIT', 2);
+    const consentUrl = base + '/smile-consent';
+    const renewed = (await http.post(consentUrl).set(auth()).send({ granted: true }).expect(201))
+      .body;
+    remote.mockImplementationOnce(async (_policy, _bytes, _appearance, confirmConsent) => {
+      await confirmConsent();
+      await http.post(consentUrl).set(auth()).send({ granted: false }).expect(201);
+      return { mediaType: 'image/png', bytes: output };
+    });
+    await request({ ...good, consentId: renewed.id, appearance: 'VENEERS' }, '10.14.1.4').expect(
+      403,
+    );
+    const afterRevocation = (await http.get('/api/v1/integrations/smile').set(auth()).expect(200))
+      .body;
+    expect(afterRevocation.generated).toBe(usage.generated);
+  } finally {
+    remote.mockRestore();
+    for (const [k, v] of Object.entries(previous)) config.set(k, v);
+  }
+});
+
+it('aplica la cuota local antes de guardar contenido adicional', async () => {
+  const { ConfigService } = await import('@nestjs/config'),
+    config = app.get(ConfigService),
+    limit = config.get('PATIENT_FILE_QUOTA_BYTES');
+  config.set('PATIENT_FILE_QUOTA_BYTES', 8);
+  try {
+    const url = '/api/v1/patients/' + patientId + '/artifacts';
+    await http
+      .post(url + '/files')
+      .set(auth())
+      .field('kind', 'SIGNED_PDF')
+      .field('title', 'Documento de prueba')
+      .field('signer', 'Prueba')
+      .field('signedOn', localDay())
+      .attach('file', Buffer.from('%PDF-1.5\n%%EOF'), {
+        filename: 'test.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(413);
+  } finally {
+    config.set('PATIENT_FILE_QUOTA_BYTES', limit);
+  }
 });

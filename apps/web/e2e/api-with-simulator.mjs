@@ -7,7 +7,16 @@ const dir = fileURLToPath(new URL('../../../.local/e2e-codes/', import.meta.url)
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const child = spawn(process.execPath, ['dist/main.js'], {
   stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, WHATSAPP_PROVIDER: 'simulator', NODE_ENV: 'development' },
+  env: {
+    ...process.env,
+    WHATSAPP_PROVIDER: 'simulator',
+    NODE_ENV: 'development',
+    GEMINI_VERTEX_PROJECT: 'demo-local',
+    GEMINI_VERTEX_REGION: 'us',
+    AI_IMAGE_DESTINATION_COUNTRY: 'Estados Unidos',
+    AI_IMAGE_CLINICAL_AGREEMENT_REF: 'Prueba local con datos sintéticos',
+    AI_IMAGE_REGION_NOTE: 'Entorno de prueba con datos sintéticos.',
+  },
 });
 createInterface({ input: child.stdout }).on('line', (line) => {
   const match = line.match(/^\[Portal OTP local\] ([a-f0-9-]{36}) (\d{6})$/);

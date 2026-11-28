@@ -1,3 +1,4 @@
+import { Integrations } from './pages/Integrations';
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
@@ -121,6 +122,7 @@ function App() {
           <Route path="pacientes" element={<Patients />} />
           <Route path="pacientes/:id" element={<PatientDetail />} />
           <Route path="equipo" element={<Team />} />
+          <Route path="configuracion/integraciones" element={<Integrations />} />
           <Route path="clinica" element={<ClinicPage />} />
           <Route path="cobros" element={<Payments />} />
           <Route path="auditoria" element={<Audit />} />

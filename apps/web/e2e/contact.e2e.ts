@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { addDays, localDay } from '@dental/shared';
 import { FIXTURE, ROOT } from './env';
@@ -34,6 +34,9 @@ test('reserva de campaña desde el portal, confirmación, cambio de hora y atrib
         '&utm_source=tiktok&utm_id=test-e2e&utm_campaign=Implantes',
     );
     await patient.locator('.slot').first().click();
+    const screenshots = ROOT + '/.local/revision-seguridad';
+    mkdirSync(screenshots, { recursive: true });
+    await patient.screenshot({ path: screenshots + '/portal-despues.png', fullPage: true });
     await patient.getByLabel('Nombres', { exact: true }).fill('Contacto');
     await patient.getByLabel('Apellidos').fill('Prueba');
     await patient.getByLabel('Tipo de identificación').selectOption('PASAPORTE');

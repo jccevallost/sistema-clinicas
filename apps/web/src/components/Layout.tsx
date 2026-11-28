@@ -122,6 +122,13 @@ const NAV: Item[] = [
     group: 'ADMINISTRACIÓN',
   },
   {
+    to: '/configuracion/integraciones',
+    label: 'Integraciones',
+    icon: 'grid',
+    permission: 'config:clinic',
+    group: 'ADMINISTRACIÓN',
+  },
+  {
     to: '/clinica',
     label: 'Clínica y módulos',
     icon: 'settings',

@@ -81,8 +81,7 @@ export class ErrorFilter implements ExceptionFilter {
         msg: 'error no controlado',
         requestId,
         method: req.method,
-        url: req.url,
-        error: (exception as Error)?.message,
+        category: exception instanceof Error ? 'exception' : 'unknown',
       }),
     );
     return res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({

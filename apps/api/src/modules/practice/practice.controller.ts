@@ -1,3 +1,6 @@
+import { SmilePolicy } from './application/smile-policy';
+import { SmileCloud, SmileService } from './application/smile-service';
+import { SmileIntegrationsController } from './smile-integrations.controller';
 import { checkPracticeAppointment } from './appointment-check';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -724,7 +727,7 @@ export class PracticeController {
 }
 
 @Module({
-  controllers: [PracticeController, ClinicalArtifactsController],
-  providers: [AssistantService],
+  controllers: [PracticeController, ClinicalArtifactsController, SmileIntegrationsController],
+  providers: [AssistantService, SmilePolicy, SmileCloud, SmileService],
 })
 export class PracticeModule {}

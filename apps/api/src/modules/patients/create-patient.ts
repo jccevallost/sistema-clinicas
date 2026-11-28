@@ -39,13 +39,7 @@ export async function createPatient(
     select: { id: true },
   });
   if (dup)
-    throw new AppError(
-      409,
-      'DUPLICATE_PATIENT',
-      'Ya existe un paciente con esa identificación.',
-      undefined,
-      { patientId: dup.id },
-    );
+    throw new AppError(409, 'DUPLICATE_PATIENT', 'Ya existe un paciente con esa identificación.');
   // Duplicado probable por nombre + teléfono: se advierte, no se bloquea (§8.1.2).
   const similar = dto.phone
     ? await tx.patient.count({

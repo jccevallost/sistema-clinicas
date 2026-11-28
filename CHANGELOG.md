@@ -1,6 +1,8 @@
 ## Sin publicar — 2026-11-28
 
 - Bloque B. Reserva con verificación del celular y revisión de identidad, enlaces independientes de la sesión, archivos locales con cuota, limpieza de imágenes y antivirus opcional.
+- La ficha permite registrar y revocar el consentimiento específico para simulación de sonrisa, ajustar el recorte y reutilizar variantes. Integraciones muestra el consumo estimado. El envío a Google Cloud requiere un acuerdo particular para el uso clínico y un destino configurado.
+- Corregida la consulta de fichas por identificador de profesionales con pacientes asignados y la vinculación de archivos de una ficha provisional tras la revisión de identidad.
 - Incorporado el encargo de presentación al cliente con sus ocho bloques y criterios de aceptación.
 
 - Bloque A. Historial Git local con una rama por bloque y un commit reservado al formato.

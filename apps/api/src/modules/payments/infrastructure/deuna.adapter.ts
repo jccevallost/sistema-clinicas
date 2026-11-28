@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import { mapDeunaPaymentStatus } from '../domain/deuna-status';
 import {
   toMinorUnits,
@@ -153,13 +154,21 @@ export class DeunaAdapter implements QrPaymentProvider {
   }
 }
 
+const webhookPayment = z
+  .object({ data: z.object({ status: z.string().max(128).nullish() }).nullish() })
+  .nullish();
+const webhookBody = z.object({
+  order: z.object({
+    token: z.string().min(1).max(512),
+    order_id: z.string().max(512).nullish(),
+    payment: webhookPayment,
+  }),
+  payment: webhookPayment,
+});
 export function parseDeunaWebhook(rawBody: Buffer): QrWebhookEvent {
-  const body = JSON.parse(rawBody.toString('utf8')) as {
-    order?: { token?: string; order_id?: string };
-  };
-  const token = body.order?.token;
-  if (!token) throw new Error('Webhook de Deuna sin order.token');
-  const raw = extractPaymentStatus(body);
+  const body = webhookBody.parse(JSON.parse(rawBody.toString('utf8')));
+  const token = body.order.token;
+  const raw = body.order.payment?.data?.status ?? body.payment?.data?.status ?? null;
   return {
     externalId: `${token}:${raw ?? 'unknown'}`,
     providerReference: token,

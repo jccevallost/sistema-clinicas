@@ -5,6 +5,8 @@ import type { Tx } from '../../../common/database/prisma.service';
 import type { AuditService } from '../../../common/audit/audit.service';
 import { currentTenant } from '../../../common/tenancy/tenant-context';
 import { lockSchedule } from '../../engagement/booking';
+import type { StoragePort } from '../../files/local-storage';
+import { clinicalPatient } from '../../practice/application/clinical-patient';
 export const ReviewIdentity = z.object({
   idType: z.enum(['CEDULA', 'PASAPORTE', 'RUC']),
   idNumber: z.string().max(20),
@@ -15,7 +17,7 @@ export async function reviewIntake(
   tx: Tx,
   patientId: string,
   input: z.infer<typeof ReviewIdentity>,
-  audit: AuditService,
+  services: { audit: AuditService; storage: StoragePort },
 ) {
   const ctx = currentTenant();
   await lockSchedule(tx, ctx.clinicId);
@@ -34,6 +36,7 @@ export async function reviewIntake(
     where: { id: { not: patientId }, idType: identity.idType, idNumber: identity.idNumber },
   });
   if (match) {
+    if (!match.deletedAt) await clinicalPatient(tx, match.id, 'patient:write');
     if (!input.linkExisting || match.status !== 'ACTIVE' || match.deletedAt)
       throw new AppError(
         409,
@@ -43,11 +46,7 @@ export async function reviewIntake(
     const work = await tx.practiceRecord.count({
       where: { patientId, kind: { not: 'APPOINTMENT' } },
     });
-    const files = await tx.clinicalArtifact.findMany({
-      where: { patientId },
-      select: { details: true },
-    });
-    if (work || files.some((f) => (f.details as { source?: string }).source !== 'patient-portal'))
+    if (work)
       throw new AppError(
         409,
         'REVIEW_CLINICAL',
@@ -57,10 +56,15 @@ export async function reviewIntake(
       where: { patientId, kind: 'APPOINTMENT' },
       data: { patientId: match.id, version: { increment: 1 } },
     });
-    await tx.clinicalArtifact.updateMany({ where: { patientId }, data: { patientId: match.id } });
+    await services.storage.transferPortalFiles(tx, patientId, match.id);
     await tx.patient.update({
       where: { id: patientId },
-      data: { status: 'ARCHIVED', deletedAt: new Date(), updatedBy: ctx.userId },
+      data: {
+        status: 'ARCHIVED',
+        deletedAt: new Date(),
+        updatedBy: ctx.userId,
+        ...(patient.idType === 'PROVISIONAL' ? { idNumber: patient.id } : {}),
+      },
     });
   } else
     await tx.patient.update({
@@ -72,7 +76,7 @@ export async function reviewIntake(
         updatedBy: ctx.userId,
       },
     });
-  await audit.record(tx, {
+  await services.audit.record(tx, {
     action: 'UPDATE',
     entity: 'patient.identity_review',
     entityId: patientId,

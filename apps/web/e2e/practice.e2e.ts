@@ -70,19 +70,59 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Cargar archivo' }).click();
   await page.getByLabel('Título del archivo').fill('Imagen de evolución de prueba');
+  const syntheticPhoto = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 400;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#d8a68b';
+    ctx.fillRect(0, 0, 640, 400);
+    ctx.fillStyle = '#ad5a55';
+    ctx.beginPath();
+    ctx.ellipse(320, 255, 145, 49, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#593335';
+    ctx.beginPath();
+    ctx.ellipse(320, 251, 131, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = '#f3e9d7';
+    for (let index = 0; index < 10; index++) {
+      ctx.beginPath();
+      ctx.roundRect(191 + index * 26, 219, 25, 34, 6);
+      ctx.fill();
+    }
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
   await page.getByLabel('Fotografía o radiografía').setInputFiles({
     name: 'prueba.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAIAAABhdOiYAAAAZElEQVR4nO3QsQkAIADAMP8/R3DwOz/Q0Q6BHlAy9pq6NL4fxAMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAPTpwzUI7+8337gAAAABJRU5ErkJggg==',
-      'base64',
-    ),
+    buffer: Buffer.from(syntheticPhoto, 'base64'),
   });
   await page.getByRole('button', { name: 'Guardar archivo' }).click();
   await page.getByRole('button', { name: 'Revisar imagen' }).click();
-  await expect(page.getByText(/96 × 48 px/)).toBeVisible();
+  await expect(page.getByText(/640 × 400 px/)).toBeVisible();
   await page.getByRole('button', { name: 'Probar ajuste local sin coste' }).click();
   await expect(page.getByRole('button', { name: 'Descargar ilustración' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar vista local' }).click();
+  const prepare = page.getByRole('button', { name: 'Preparar simulación' });
+  await expect(prepare).toBeDisabled();
+  await page.getByRole('checkbox', { name: /El paciente autorizó/ }).check();
+  await page.getByRole('button', { name: 'Registrar consentimiento específico' }).click();
+  await prepare.click();
+  await expect(
+    page.getByRole('img', { name: 'Fotografía para ajustar la zona de la boca' }),
+  ).toBeVisible();
+  const generate = page.getByRole('button', { name: 'Generar ilustración' });
+  await expect(generate).toBeDisabled();
+  await page.getByLabel('Ancho', { exact: true }).press('ArrowLeft');
+  await page.getByRole('checkbox', { name: /Revisé que el recorte/ }).check();
+  await expect(generate).toBeEnabled();
+  const securityScreens = join(ROOT, '.local', 'revision-seguridad');
+  mkdirSync(securityScreens, { recursive: true });
+  await page.screenshot({ path: join(securityScreens, 'estetica-despues.png') });
+  await page.getByRole('button', { name: 'Revocar autorización' }).click();
+  await expect(prepare).toBeDisabled();
   await page.getByLabel('Análisis del profesional').fill('Comparación de evolución registrada');
   await page.getByRole('button', { name: 'Guardar revisión' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

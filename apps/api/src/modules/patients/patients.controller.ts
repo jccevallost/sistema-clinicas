@@ -1,4 +1,5 @@
 import { reviewIntake, ReviewIdentity } from './application/review-intake';
+import { StoragePort } from '../files/local-storage';
 import { createPatient, demographics } from './create-patient';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -30,6 +31,7 @@ export class PatientsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
+    private readonly storage: StoragePort,
   ) {}
 
   /**
@@ -48,7 +50,7 @@ export class PatientsController {
       },
       select: { patientId: true },
     });
-    return { id: { in: rows.flatMap((r) => (r.patientId ? [r.patientId] : [])) } };
+    return { AND: [{ id: { in: rows.flatMap((r) => (r.patientId ? [r.patientId] : [])) } }] };
   }
 
   @Post()
@@ -59,6 +61,7 @@ export class PatientsController {
   }
 
   @Post(':id/verify-identity')
+  @ApiZodBody(ReviewIdentity)
   @RequirePermission('patient:write')
   verifyIdentity(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const input = ReviewIdentity.parse(body);
@@ -70,7 +73,7 @@ export class PatientsController {
         }))
       )
         throw new AppError(404, 'NOT_FOUND', 'Ficha no disponible.');
-      return reviewIntake(tx, id, input, this.audit);
+      return reviewIntake(tx, id, input, { audit: this.audit, storage: this.storage });
     });
   }
 

@@ -35,7 +35,7 @@ Cada conversión usa el último contacto atribuible dentro de los 90 días previ
 
 Los chats se deduplican por contacto y campaña dentro del período. Las citas usan la fecha de reserva y excluyen las canceladas. El valor cerrado suma presupuestos aceptados durante el período. El valor facturado usa comprobantes externos vigentes. El valor cobrado depende de movimientos efectivos de caja vinculados al paciente. El margen de contribución usa únicamente ingresos con costo directo registrado. Dirección puede comparar exclusivamente las clínicas donde conserve acceso financiero.
 
-Un ejemplo a 1K con Gemini 3.1 Flash Image cuesta USD 0,067 por imagen de salida en la modalidad estándar publicada. Para 100 pacientes con dos variantes son USD 13,40 de salida, a lo que se suman entradas, reintentos y almacenamiento. Es una ilustración estética orientativa. [Tarifas de Gemini](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-image)
+Una salida regional de 1K con Gemini 3.1 Flash Image se estima en USD 0,07392. Para 100 pacientes con dos variantes nuevas son USD 14,78 en salidas, más las entradas y demás cargos aplicables. La integración requiere un acuerdo particular que cubra el uso clínico, consentimiento vigente y revisión del recorte. [Configuración, condiciones y fuentes de precios](integraciones/GEMINI.md)
 
 Las funciones de referencia de Dentalink se contrastaron con su documentación pública. [Agenda online de Dentalink](https://softwaredentalink.com/atrae-mas-pacientes/agendamiento-online), [funcionalidades de gestión](https://softwaredentalink.com/funcionalidades/gestion-mas-simple)
 

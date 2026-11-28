@@ -794,6 +794,72 @@
         ]
       }
     },
+    "/api/v1/patients/{id}/verify-identity": {
+      "post": {
+        "operationId": "PatientsController_verifyIdentity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "idType": {
+                    "type": "string",
+                    "enum": [
+                      "CEDULA",
+                      "PASAPORTE",
+                      "RUC"
+                    ]
+                  },
+                  "idNumber": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "confirmed": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "linkExisting": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "idType",
+                  "idNumber",
+                  "confirmed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "pacientes"
+        ]
+      }
+    },
     "/api/v1/patients/{id}": {
       "patch": {
         "operationId": "PatientsController_update",
@@ -1537,6 +1603,53 @@
         ]
       }
     },
+    "/api/v1/patients/{patientId}/artifacts/smile-consent": {
+      "post": {
+        "operationId": "ClinicalArtifactsController_consent",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "granted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "granted"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "archivo clínico"
+        ]
+      }
+    },
     "/api/v1/patients/{patientId}/artifacts/{id}/smile": {
       "post": {
         "operationId": "ClinicalArtifactsController_smile",
@@ -1558,6 +1671,74 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "consentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "appearance": {
+                    "type": "string",
+                    "enum": [
+                      "TONE",
+                      "ALIGNMENT",
+                      "VENEERS",
+                      "DESIGN"
+                    ]
+                  },
+                  "authorized": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "crop": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0.05,
+                        "maximum": 0.7
+                      },
+                      "height": {
+                        "type": "number",
+                        "minimum": 0.04,
+                        "maximum": 0.4
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width",
+                      "height"
+                    ]
+                  }
+                },
+                "required": [
+                  "consentId",
+                  "appearance",
+                  "authorized",
+                  "crop"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -1570,6 +1751,25 @@
         ],
         "tags": [
           "archivo clínico"
+        ]
+      }
+    },
+    "/api/v1/integrations/smile": {
+      "get": {
+        "operationId": "SmileIntegrationsController_usage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "SmileIntegrations"
         ]
       }
     },
@@ -1718,6 +1918,98 @@
         ]
       }
     },
+    "/api/v1/booking/public/{clinicId}/phone": {
+      "post": {
+        "operationId": "BookingController_issueCode",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 35
+                  }
+                },
+                "required": [
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Booking"
+        ]
+      }
+    },
+    "/api/v1/booking/public/{clinicId}/phone/verify": {
+      "post": {
+        "operationId": "BookingController_verifyCode",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "challengeId",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Booking"
+        ]
+      }
+    },
     "/api/v1/booking/public/{clinicId}/reserve": {
       "post": {
         "operationId": "BookingController_reserve",
@@ -1731,6 +2023,142 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "memberId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "verification": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 900
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 35
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "Primera visita",
+                      "Control",
+                      "Consulta dental",
+                      "Profilaxis",
+                      "Ortodoncia"
+                    ]
+                  },
+                  "patient": {},
+                  "invitation": {
+                    "type": "string",
+                    "maxLength": 900
+                  },
+                  "consent": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "whatsappOptIn": {
+                    "type": "boolean"
+                  },
+                  "adTags": {
+                    "type": "object",
+                    "properties": {
+                      "utm_source": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "utm_medium": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "utm_campaign": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "utm_id": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "utm_content": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "utm_term": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "gclid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "gbraid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "wbraid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "fbclid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "ttclid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "ctwa_clid": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "ad_id": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "source_id": {
+                        "type": "string",
+                        "maxLength": 240
+                      }
+                    }
+                  },
+                  "touch": {
+                    "type": "string",
+                    "maxLength": 900
+                  },
+                  "measure": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "memberId",
+                  "startsAt",
+                  "requestId",
+                  "verification",
+                  "phone",
+                  "reason",
+                  "consent"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -1777,6 +2205,52 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 900
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "confirm",
+                      "slots",
+                      "move"
+                    ]
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "token",
+                  "action"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""

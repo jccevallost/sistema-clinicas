@@ -67,7 +67,7 @@ Las pruebas usan solo `dental_test`. CI (`.github/workflows/ci.yml`) además ver
 | Tarjeta y link de pago (Payphone, Kushki) | Simulada |
 | WhatsApp Business y Manychat | Adaptadores opcionales para recepción, traspaso a agentes y reactivación consentida con plantilla. Pendientes de credenciales reales. |
 | Meta Ads, Google Ads y TikTok Ads | Lectura opcional de inversión por campaña. Seguimiento de origen UTM y enlace de reserva. |
-| Gemini Image | Simulación opcional con autorización por foto. Ajuste de tono local disponible sin credenciales. |
+| Gemini Image | Ajuste de tono local. Simulación generativa opcional con acuerdo clínico específico, consentimiento revocable y revisión del recorte. [Configuración y costos](docs/integraciones/GEMINI.md) |
 | Facturación SRI | Simulada (Fase 3) |
 | IA (LLM) | Adaptador Anthropic opcional para explicar reportes agregados y reconocer intenciones de recepción. Los gráficos y el motor de seguimiento funcionan localmente. |
 

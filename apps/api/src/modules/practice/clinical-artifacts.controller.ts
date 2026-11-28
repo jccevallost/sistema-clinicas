@@ -1,5 +1,7 @@
+import { clinicalPatient } from './application/clinical-patient';
+import { SmileService } from './application/smile-service';
+import { SmileInput } from './application/smile-images';
 import { StoragePort, fileMetadata } from '../files/local-storage';
-import { createHash } from 'node:crypto';
 import {
   Body,
   Controller,
@@ -13,21 +15,21 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { effectiveGrant, type Permission } from '@dental/domain';
 import { FacialAssessment, FileMetadata, MAX_CLINICAL_FILE, localDay } from '@dental/shared';
 import { z } from 'zod';
 import { AuditService } from '../../common/audit/audit.service';
-import { PrismaService, type Tx } from '../../common/database/prisma.service';
+import { PrismaService } from '../../common/database/prisma.service';
 import { AppError } from '../../common/http/app-error';
+import { ApiZodBody } from '../../common/http/zod';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { RequirePermission } from '../identity/decorators';
-import { generateSmile, mediaTypeOf } from './smile-image';
+import { mediaTypeOf } from './smile-image';
 
 const metadata = fileMetadata;
+const SmileConsent = z.object({ granted: z.boolean() });
 @ApiTags('archivo clínico')
 @ApiBearerAuth()
 @Controller('patients/:patientId/artifacts')
@@ -35,43 +37,16 @@ export class ClinicalArtifactsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+    private readonly smileService: SmileService,
     private readonly storage: StoragePort,
   ) {}
-
-  private async patient(tx: Tx, patientId: string, permission: Permission) {
-    const ctx = currentTenant();
-    const restricted = [permission, 'patient:read_demographics'].some(
-      (key) =>
-        effectiveGrant(ctx.role, key as Permission, ctx.permissionsOverride)?.scope === 'ASSIGNED',
-    );
-    const assigned =
-      !restricted ||
-      (await tx.practiceRecord.findFirst({
-        where: {
-          patientId,
-          memberId: ctx.membershipId,
-          kind: { in: ['REFERRAL', 'APPOINTMENT'] },
-          deletedAt: null,
-        },
-        select: { id: true },
-      }));
-    if (
-      !assigned ||
-      !(await tx.patient.findFirst({
-        where: { id: patientId, deletedAt: null },
-        select: { id: true },
-      }))
-    )
-      throw new AppError(404, 'PATIENT_NOT_FOUND', 'Paciente sin acceso en esta clínica.');
-  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @RequirePermission('patient:read_clinical')
   list(@Param('patientId', ParseUUIDPipe) patientId: string) {
     return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'patient:read_clinical');
+      await clinicalPatient(tx, patientId, 'patient:read_clinical');
       const items = await tx.clinicalArtifact.findMany({
         where: { patientId },
         select: metadata,
@@ -83,7 +58,7 @@ export class ClinicalArtifactsController {
         patientId,
         diff: { count: items.length },
       });
-      return { items, smileEnabled: !!this.config.get('GEMINI_IMAGE_API_KEY') };
+      return { items, ...(await this.smileService.state(tx, patientId)) };
     });
   }
 
@@ -93,7 +68,7 @@ export class ClinicalArtifactsController {
     const assessment = FacialAssessment.parse(body);
     const ctx = currentTenant();
     return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'clinical:write');
+      await clinicalPatient(tx, patientId, 'clinical:write');
       const row = await tx.clinicalArtifact.create({
         data: {
           clinicId: ctx.clinicId,
@@ -147,7 +122,7 @@ export class ClinicalArtifactsController {
     const prepared = await this.storage.prepare(file.buffer, mediaType);
     const sha256 = prepared.sha256;
     return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'clinical:write');
+      await clinicalPatient(tx, patientId, 'clinical:write');
       const row = await this.storage.write(
         tx,
         {
@@ -179,7 +154,7 @@ export class ClinicalArtifactsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'patient:read_clinical');
+      await clinicalPatient(tx, patientId, 'patient:read_clinical');
       const row = await this.storage.read(tx, patientId, id);
       await this.audit.record(tx, {
         action: 'DOWNLOAD',
@@ -207,7 +182,7 @@ export class ClinicalArtifactsController {
       .object({ note: z.string().trim().min(2).max(1500), version: z.number().int().positive() })
       .parse(body);
     return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'clinical:write');
+      await clinicalPatient(tx, patientId, 'clinical:write');
       const row = await tx.clinicalArtifact.findFirst({
         where: { id, patientId, kind: { in: ['PHOTO', 'SIMULATION'] } },
         select: metadata,
@@ -240,83 +215,23 @@ export class ClinicalArtifactsController {
     });
   }
 
-  @Post(':id/smile')
-  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('smile-consent')
+  @ApiZodBody(SmileConsent)
   @RequirePermission('clinical:write')
-  async smile(
+  consent(@Param('patientId', ParseUUIDPipe) patientId: string, @Body() body: unknown) {
+    const { granted } = SmileConsent.parse(body);
+    return this.smileService.consent(patientId, granted);
+  }
+
+  @Post(':id/smile')
+  @ApiZodBody(SmileInput)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @RequirePermission('clinical:write')
+  smile(
     @Param('patientId', ParseUUIDPipe) patientId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const { consentId, appearance } = z
-      .object({
-        consentId: z.uuid(),
-        authorized: z.literal(true),
-        appearance: z.enum(['TONE', 'ALIGNMENT']),
-      })
-      .parse(body);
-    const key = this.config.get<string>('GEMINI_IMAGE_API_KEY');
-    if (!key)
-      throw new AppError(503, 'SMILE_DISABLED', 'El proveedor de imágenes no está configurado.');
-    const model = this.config.get<string>('GEMINI_IMAGE_MODEL') || 'gemini-3.1-flash-image';
-    const ctx = currentTenant();
-    const source = await this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'clinical:write');
-      const photo = await tx.clinicalArtifact.findFirst({
-        where: { id, patientId, kind: 'PHOTO' },
-        select: { content: true, mediaType: true, details: true },
-      });
-      if (
-        !photo?.content ||
-        !photo.mediaType ||
-        (photo.details as { stage: string }).stage === 'XRAY'
-      )
-        throw new AppError(400, 'PHOTO_REQUIRED', 'Seleccione una fotografía de sonrisa.');
-      const evidence = await tx.clinicalArtifact.findFirst({
-        where: { id: consentId, patientId, kind: 'SIGNED_PDF' },
-        select: { id: true },
-      });
-      if (!evidence)
-        throw new AppError(
-          400,
-          'CONSENT_REQUIRED',
-          'Seleccione la autorización firmada del paciente.',
-        );
-      await this.audit.record(tx, {
-        action: 'SHARE',
-        entity: 'smile.request',
-        entityId: id,
-        patientId,
-        diff: { provider: 'Google Gemini', model, consentId, appearance },
-      });
-      return { bytes: Buffer.from(photo.content), mediaType: photo.mediaType };
-    });
-    const image = await generateSmile(key, model, source, appearance);
-    return this.prisma.tenant(async (tx) => {
-      await this.patient(tx, patientId, 'clinical:write');
-      const row = await tx.clinicalArtifact.create({
-        data: {
-          clinicId: ctx.clinicId,
-          patientId,
-          kind: 'SIMULATION',
-          title: 'Simulación ilustrativa de sonrisa',
-          details: { sourceId: id, consentId, model, appearance },
-          content: new Uint8Array(image.bytes),
-          byteLength: image.bytes.length,
-          sha256: createHash('sha256').update(image.bytes).digest('hex'),
-          mediaType: image.mediaType,
-          createdBy: ctx.userId,
-        },
-        select: metadata,
-      });
-      await this.audit.record(tx, {
-        action: 'CREATE',
-        entity: 'smile.simulation',
-        entityId: row.id,
-        patientId,
-        diff: { sourceId: id, model },
-      });
-      return row;
-    });
+    return this.smileService.generate(patientId, id, SmileInput.parse(body));
   }
 }

@@ -1,3 +1,4 @@
+import { CloudSmile, type SmileState } from './CloudSmile';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
@@ -17,7 +18,7 @@ import { Feedback, Modal } from './PracticeUI';
 import { SmilePreview } from './SmilePreview';
 import './clinicalStudio.css';
 
-type Archive = { items: ClinicalArtifact[]; smileEnabled: boolean };
+type Archive = SmileState & { items: ClinicalArtifact[] };
 const zones = Object.keys(FACIAL_ZONES) as FacialZone[];
 export function useArchive(patientId: string, enabled = true) {
   return useQuery({
@@ -354,7 +355,6 @@ function PhotoReview({
 }) {
   const qc = useQueryClient();
   const [compareId, setCompareId] = useState(item.details.sourceId ?? '');
-  const [simulate, setSimulate] = useState(false);
   const [localPreview, setLocalPreview] = useState(false);
   const otherPhotos = archive.items.filter(
     (a) => a.id !== item.id && ['PHOTO', 'SIMULATION'].includes(a.kind),
@@ -369,14 +369,6 @@ function PhotoReview({
       api(`/patients/${patientId}/artifacts/${item.id}/review`, {
         method: 'PATCH',
         body: JSON.stringify({ note, version: item.version }),
-      }),
-    onSuccess: invalidate,
-  });
-  const generate = useMutation({
-    mutationFn: (data: object) =>
-      api(`/patients/${patientId}/artifacts/${item.id}/smile`, {
-        method: 'POST',
-        body: JSON.stringify(data),
       }),
     onSuccess: invalidate,
   });
@@ -444,61 +436,7 @@ function PhotoReview({
             {localPreview ? 'Cerrar vista local' : 'Probar ajuste local sin coste'}
           </button>
           {localPreview && <SmilePreview patientId={patientId} imageId={item.id} />}
-          <h4>Generación con IA</h4>
-          {archive.smileEnabled ? (
-            !simulate ? (
-              <Button variant="secondary" onClick={() => setSimulate(true)}>
-                Preparar simulación
-              </Button>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  generate.mutate({
-                    consentId: f.get('consentId'),
-                    authorized: f.has('authorized'),
-                    appearance: f.get('appearance'),
-                  });
-                }}
-              >
-                <Field label="Cambio ilustrativo">
-                  <select name="appearance">
-                    <option value="TONE">Aclarar un tono</option>
-                    <option value="ALIGNMENT">Explorar alineación estética</option>
-                  </select>
-                </Field>
-                <Field label="Autorización del paciente">
-                  <select name="consentId" required defaultValue="">
-                    <option value="">Seleccionar PDF firmado</option>
-                    {archive.items
-                      .filter((a) => a.kind === 'SIGNED_PDF')
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.title}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <label className="consent-check">
-                  <input name="authorized" type="checkbox" required /> Verifiqué que el documento
-                  autoriza enviar esta fotografía a Google Gemini para generar una ilustración.
-                </label>
-                <p className="muted small">
-                  El resultado es una ilustración para conversar con el paciente. Cada generación
-                  consume crédito del proveedor.
-                </p>
-                <Feedback error={generate.error} />
-                <Button disabled={generate.isPending}>
-                  {generate.isPending ? 'Generando imagen…' : 'Generar simulación'}
-                </Button>
-              </form>
-            )
-          ) : (
-            <p className="muted">
-              Disponible al configurar la clave de Google Gemini en el servidor.
-            </p>
-          )}
+          <CloudSmile patientId={patientId} id={item.id} state={archive} close={onClose} />
         </section>
       )}
     </Modal>
