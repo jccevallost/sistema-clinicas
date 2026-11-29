@@ -1,7 +1,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { addDays, localDay } from '@dental/shared';
+import { addDays, localDay, siteInstant } from '@dental/shared';
 import { FIXTURE, ROOT } from './env';
 const fx = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 const out = join(ROOT, '.local', 'revision-clinica');
@@ -130,7 +130,16 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('button', { name: 'Nuevo presupuesto' }).click();
   let dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Importar marcas por tratar' }).click();
-  await dialog.getByLabel('Precio USD').fill('65');
+  await dialog.getByRole('combobox', { name: 'Tratamiento', exact: true }).selectOption('RES-S');
+  await expect(dialog.getByRole('combobox', { name: 'Pieza FDI' })).toHaveValue('16');
+  await dialog.getByRole('button', { name: 'Agregar tratamiento' }).click();
+  await dialog
+    .getByRole('combobox', { name: 'Tratamiento', exact: true })
+    .last()
+    .selectOption('LIM-F');
+  await expect(dialog.getByRole('combobox', { name: 'Pieza FDI' }).last()).toBeDisabled();
+  await expect(dialog.locator('.quote-total')).toContainText('65');
+  await page.screenshot({ path: join(out, 'presupuesto-catalogo.png') });
   await dialog
     .getByRole('combobox', { name: /Valoración facial adjunta/ })
     .selectOption({ index: 1 });
@@ -156,12 +165,40 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('link', { name: 'Agendar cita', exact: true }).click();
   dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'Profesional', exact: true }).selectOption(doctor.id);
-  await dialog.getByLabel('Hora', { exact: true }).fill('00:01');
   await dialog.getByLabel('Sillón y sede').selectOption(resources.chairs[0].id);
-  await dialog.getByLabel('Motivo de atención').fill('Control de prueba');
-  await dialog.getByLabel('Control después de la atención').selectOption('30');
+  const dayAfter = addDays(localDay(), 1);
+  const dayLabel = new Intl.DateTimeFormat('es-EC', { dateStyle: 'full', timeZone: 'UTC' }).format(
+    new Date(dayAfter + 'T12:00:00Z'),
+  );
+  if (dayAfter.slice(0, 7) !== localDay().slice(0, 7))
+    await dialog.getByRole('button', { name: 'Mes siguiente' }).click();
+  await dialog.getByRole('button', { name: dayLabel, exact: true }).click();
+  await expect(dialog.locator('input[type="time"], input[type="date"]')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '09:00 disponible', exact: true }).click();
+  await dialog.getByLabel('Motivo de atención').selectOption('Control');
+  await page.screenshot({ path: join(out, 'agenda-horarios.png') });
   await dialog.getByRole('button', { name: 'Agendar cita', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  const prior = await page.request.post('/api/v1/practice/records/APPOINTMENT', {
+    headers,
+    data: {
+      patientId: (
+        await (await page.request.get('/api/v1/patients?q=Elena%20Mendoza', { headers })).json()
+      )[0].id,
+      memberId: doctor.id,
+      data: {
+        chairId: resources.chairs[0].id,
+        startsAt: siteInstant(localDay(), '00:01'),
+        status: 'SCHEDULED',
+        minutes: 30,
+        reason: 'Control de prueba',
+        recallDays: 30,
+      },
+    },
+  });
+  expect(prior.ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Hoy', exact: true }).click();
   await page.getByRole('button', { name: 'Ver lista' }).click();
   await page.getByRole('button', { name: 'Abrir cita de Elena Mendoza' }).click();
   await page.getByRole('button', { name: 'Registrar llegada' }).click();
@@ -175,7 +212,7 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('button', { name: 'Completar atención' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/asistente');
-  await expect(page.getByRole('heading', { name: 'Elena Mendoza' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Elena Mendoza', exact: true })).toBeVisible();
   await expect(page.getByText('Control de Control de prueba', { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(out, 'asistente.png'), fullPage: true });

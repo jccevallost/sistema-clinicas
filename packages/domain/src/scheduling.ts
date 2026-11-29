@@ -5,3 +5,8 @@ export function overlaps(
 ): boolean {
   return a.start < b.end && b.start < a.end;
 }
+
+/** Clinical accounts book appointments under their own membership. */
+export function selfScheduling(role: string, scope?: string) {
+  return role === 'DENTIST' || role === 'SPECIALIST' || scope === 'OWN' || scope === 'ASSIGNED';
+}

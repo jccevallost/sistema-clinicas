@@ -1556,3 +1556,34 @@ it('exige sesión y contraseña para entregar una clave de recuperación aislada
   expect(events.rows).toHaveLength(2);
   expect(events.rows.map((event) => event.diff)).toEqual([{ legacy: false }, { legacy: false }]);
 });
+
+it('muestra franjas internas aunque el portal no esté publicado y protege la agenda del odontólogo', async () => {
+  const chair = (await owner.query('SELECT site_id FROM chairs WHERE id=$1', [chairId])).rows[0]
+    .site_id;
+  await owner.query(
+    "DELETE FROM engagement_entries WHERE clinic_id=$1 AND kind='HOURS' AND key LIKE $2",
+    [clinic, doctor + '%'],
+  );
+  const day = addDays(tomorrow, 10);
+  await create('APPOINTMENT', appointment(day, '09:00')).expect(201);
+  const url =
+    '/api/v1/booking/internal-availability?day=' +
+    day +
+    '&chairId=' +
+    chairId +
+    '&memberId=' +
+    doctor +
+    '&minutes=30';
+  await http.get(url).set(auth('SPECIALIST')).expect(403);
+  await create('APPOINTMENT', appointment(day, '11:00'), 'SPECIALIST').expect(403);
+  const { body: slots } = await http
+    .get(url)
+    .set({ ...auth(), 'X-Site-Id': chair })
+    .expect(200);
+  expect(slots.map((slot: { startsAt: string }) => slot.startsAt)).not.toContain(
+    day + 'T14:00:00.000Z',
+  );
+  expect(slots.map((slot: { startsAt: string }) => slot.startsAt)).toContain(
+    day + 'T14:30:00.000Z',
+  );
+});

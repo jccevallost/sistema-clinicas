@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
 import {
-  DENTAL_CONDITIONS,
+  SERVICE_CATALOG,
   quoteTotal,
   type PracticeData,
   type PracticeRecord,
@@ -12,6 +12,7 @@ import { api } from '../api';
 import { addDays, dateLabel, localDay } from '../practice';
 import { exportDocument } from '../documents';
 import { useArchive } from '../components/ClinicalStudio';
+import { ServiceOptions, ToothOptions } from '../components/ServiceOptions';
 import { Icon } from '../components/Icon';
 import {
   Empty,
@@ -28,6 +29,7 @@ export function Quotes({ patientId }: { patientId?: string }) {
   const list = useRecords('QUOTE', patientId);
   const save = useSave('QUOTE');
   const [show, setShow] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [patient, setPatient] = useState(patientId ?? '');
   const [lines, setLines] = useState<PracticeData['QUOTE']['lines']>([
     { description: '', quantity: 1, unitCents: 0 },
@@ -64,20 +66,35 @@ export function Quotes({ patientId }: { patientId?: string }) {
     save.reset();
     setShow(true);
   }
+  const editable = !selected || selected.data.status === 'DRAFT';
+  const updateLine = (index: number, changes: Partial<PracticeData['QUOTE']['lines'][number]>) =>
+    setLines((current) =>
+      current.map((line, position) => (position === index ? { ...line, ...changes } : line)),
+    );
+  const complete = lines.every(
+    (line) =>
+      line.description &&
+      (!SERVICE_CATALOG.find((service) => service.name === line.description)?.tooth ||
+        !!line.tooth),
+  );
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          {!patientId && <span className="eyebrow">DEL DIAGNÓSTICO AL PLAN</span>}
           <h1 style={patientId ? { fontSize: 24 } : undefined}>Presupuestos</h1>
           <p className="lead">
             Tratamientos por pieza, valores claros y documentos listos para entregar.
           </p>
         </div>
-        <Button onClick={open}>
-          <Icon name="plus" size={18} />
-          Nuevo presupuesto
-        </Button>
+        <div className="page-actions">
+          <Button variant="secondary" onClick={() => setCatalogOpen(true)}>
+            Catálogo de servicios
+          </Button>
+          <Button onClick={open}>
+            <Icon name="plus" size={18} />
+            Nuevo presupuesto
+          </Button>
+        </div>
       </div>
       <Feedback error={list.error ?? patients.error ?? error} />
       {list.isLoading ? (
@@ -150,9 +167,33 @@ export function Quotes({ patientId }: { patientId?: string }) {
         <section className="card">
           <Empty
             title="Un plan claro inspira confianza"
-            text="Crea el presupuesto a partir de las marcas del odontograma o agrega los tratamientos de forma manual."
+            text="Selecciona servicios del catálogo y asigna la pieza cuando corresponda."
           />
         </section>
+      )}
+      {catalogOpen && (
+        <Modal title="Catálogo de servicios" onClose={() => setCatalogOpen(false)} wide>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Servicio</th>
+                  <th>Precio unitario</th>
+                  <th>Pieza</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SERVICE_CATALOG.map((service) => (
+                  <tr key={service.code}>
+                    <th scope="row">{service.name}</th>
+                    <td>{money(service.cents)}</td>
+                    <td>{service.tooth ? 'Requerida' : 'General'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Modal>
       )}
       {show && (
         <Modal
@@ -161,9 +202,11 @@ export function Quotes({ patientId }: { patientId?: string }) {
           wide
         >
           <form
+            className="quote-editor"
             key={selected?.id ?? 'new'}
             onSubmit={(e) => {
               e.preventDefault();
+              if (!complete) return;
               const f = new FormData(e.currentTarget);
               save.mutate(
                 {
@@ -229,16 +272,26 @@ export function Quotes({ patientId }: { patientId?: string }) {
                   type="button"
                   disabled={!dental.data?.some((m) => m.data.state === 'PLANNED')}
                   onClick={() => {
-                    const items =
-                      dental.data
-                        ?.filter((m) => m.data.state === 'PLANNED')
-                        .map((m) => ({
-                          description: DENTAL_CONDITIONS[m.data.condition],
-                          tooth: m.data.tooth,
+                    const teeth = new Set(
+                      (dental.data ?? [])
+                        .filter((mark) => mark.data.state === 'PLANNED')
+                        .map((mark) => mark.data.tooth),
+                    );
+                    setLines((current) => {
+                      const retained = current.filter((line) => line.description || line.tooth);
+                      const missing = [...teeth].filter(
+                        (tooth) => !retained.some((line) => line.tooth === tooth),
+                      );
+                      return [
+                        ...retained,
+                        ...missing.map((tooth) => ({
+                          description: '',
+                          tooth,
                           quantity: 1,
                           unitCents: 0,
-                        })) ?? [];
-                    setLines([...lines.filter((l) => l.description), ...items]);
+                        })),
+                      ].slice(0, 100);
+                    });
                   }}
                 >
                   <Icon name="tooth" size={16} />
@@ -246,88 +299,89 @@ export function Quotes({ patientId }: { patientId?: string }) {
                 </button>
               </div>
             )}
-            {lines.map((line, i) => (
-              <div className="line-item-form" key={i}>
-                <Field label="Tratamiento">
-                  <input
-                    required
-                    value={line.description}
-                    readOnly={!!selected && selected.data.status !== 'DRAFT'}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, j) => (j === i ? { ...l, description: e.target.value } : l)),
-                      )
-                    }
-                  />
-                </Field>
-                <Field label="Pieza FDI">
-                  <input
-                    type="number"
-                    value={line.tooth ?? ''}
-                    readOnly={!!selected && selected.data.status !== 'DRAFT'}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, j) =>
-                          j === i
-                            ? { ...l, tooth: e.target.value ? Number(e.target.value) : undefined }
-                            : l,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-                <Field label="Cant.">
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="100"
-                    value={line.quantity}
-                    readOnly={!!selected && selected.data.status !== 'DRAFT'}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, j) =>
-                          j === i ? { ...l, quantity: Number(e.target.value) } : l,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-                <Field label="Precio USD">
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={line.unitCents / 100}
-                    readOnly={!!selected && selected.data.status !== 'DRAFT'}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, j) =>
-                          j === i
-                            ? { ...l, unitCents: Math.round(Number(e.target.value) * 100) }
-                            : l,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-                <button
-                  type="button"
-                  aria-label={`Quitar tratamiento ${i + 1}`}
-                  className="icon-button"
-                  style={{ marginBottom: 16 }}
-                  disabled={lines.length === 1 || (!!selected && selected.data.status !== 'DRAFT')}
-                  onClick={() => setLines(lines.filter((_, j) => j !== i))}
-                >
-                  <Icon name="close" size={16} />
-                </button>
-              </div>
-            ))}
+            <div className="quote-services">
+              {lines.map((line, index) => {
+                const service = SERVICE_CATALOG.find((item) => item.name === line.description);
+                const needsTooth = service?.tooth ?? false;
+                return (
+                  <div className="line-item-form" key={index}>
+                    <Field label="Tratamiento">
+                      <select
+                        value={service?.code ?? (line.description ? 'previous' : '')}
+                        required
+                        disabled={!editable}
+                        onChange={(event) => {
+                          const picked = SERVICE_CATALOG.find(
+                            (item) => item.code === event.target.value,
+                          );
+                          if (picked)
+                            updateLine(index, {
+                              description: picked.name,
+                              unitCents: picked.cents,
+                              tooth: picked.tooth ? line.tooth : undefined,
+                            });
+                        }}
+                      >
+                        <option value="">Seleccionar un servicio</option>
+                        {line.description && !service && (
+                          <option value="previous">{line.description}</option>
+                        )}
+                        <ServiceOptions />
+                      </select>
+                    </Field>
+                    <Field label="Pieza FDI">
+                      <select
+                        value={line.tooth ?? ''}
+                        required={needsTooth}
+                        disabled={!editable || (!!service && !needsTooth)}
+                        onChange={(event) =>
+                          updateLine(index, {
+                            tooth: event.target.value ? Number(event.target.value) : undefined,
+                          })
+                        }
+                      >
+                        <ToothOptions required={needsTooth} />
+                      </select>
+                    </Field>
+                    <Field label="Cantidad">
+                      <select
+                        value={line.quantity}
+                        disabled={!editable}
+                        onChange={(event) =>
+                          updateLine(index, { quantity: Number(event.target.value) })
+                        }
+                      >
+                        {Array.from({ length: 100 }, (_, i) => (
+                          <option key={i + 1}>{i + 1}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <div className="quote-line-price">
+                      <span>Precio unitario</span>
+                      <strong>{line.description ? money(line.unitCents) : '—'}</strong>
+                    </div>
+                    {editable && (
+                      <button
+                        type="button"
+                        aria-label={'Quitar tratamiento ' + (index + 1)}
+                        className="icon-button"
+                        disabled={lines.length === 1}
+                        onClick={() =>
+                          setLines((current) => current.filter((_, position) => position !== index))
+                        }
+                      >
+                        <Icon name="close" size={16} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
             {(!selected || selected.data.status === 'DRAFT') && (
               <button
                 className="text-button"
                 type="button"
+                disabled={lines.length >= 100}
                 onClick={() => setLines([...lines, { description: '', quantity: 1, unitCents: 0 }])}
               >
                 <Icon name="plus" size={15} />
@@ -357,20 +411,23 @@ export function Quotes({ patientId }: { patientId?: string }) {
               </Field>
             )}
             <Feedback error={archive.error} />
-            <Field label="Condiciones y observaciones">
-              <textarea
-                name="notes"
-                defaultValue={selected?.data.notes}
-                readOnly={!!selected && selected.data.status !== 'DRAFT'}
-                placeholder="Forma de pago, alcance y condiciones del plan"
-              />
-            </Field>
-            <div className="quote-total">
-              <span>Total del plan · USD</span>
-              <strong>{money(quoteTotal(lines))}</strong>
-            </div>
+            <details className="quote-extra" open={!!selected?.data.notes || undefined}>
+              <summary>Condiciones y observaciones</summary>
+              <Field label="Observaciones del presupuesto">
+                <textarea
+                  name="notes"
+                  defaultValue={selected?.data.notes}
+                  readOnly={!editable}
+                  placeholder="Forma de pago, alcance y condiciones"
+                />
+              </Field>
+            </details>
             <Feedback error={save.error} />
             <div className="form-footer">
+              <div className="quote-total">
+                <span>Total · USD</span>
+                <strong>{money(quoteTotal(lines))}</strong>
+              </div>
               {selected && (
                 <>
                   <Button
@@ -435,7 +492,9 @@ export function Quotes({ patientId }: { patientId?: string }) {
                 </>
               )}
               {(!selected || selected.data.status === 'DRAFT') && (
-                <Button disabled={save.isPending}>Guardar borrador</Button>
+                <Button busy={save.isPending} disabled={!complete}>
+                  Guardar borrador
+                </Button>
               )}
             </div>
           </form>

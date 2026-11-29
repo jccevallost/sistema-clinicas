@@ -13,6 +13,7 @@ export type ConsultContext = {
   canReadClinical: boolean;
   canQuote: boolean;
   canSchedule: boolean;
+  selfSchedule?: boolean;
   doctors: { id: string; user: { fullName: string } }[];
   chairs: { id: string; name: string; site: { name: string; timezone?: string } }[];
 };

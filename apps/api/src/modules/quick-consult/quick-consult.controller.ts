@@ -6,7 +6,7 @@ import { visibleDoctors } from '../../common/tenancy/site-access';
 import { createHash, createHmac } from 'node:crypto';
 import { Body, Controller, Get, Header, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { effectiveGrant, type Permission } from '@dental/domain';
+import { selfScheduling, effectiveGrant, type Permission } from '@dental/domain';
 import {
   QuickConsultDto,
   type QuickConsultCommand,
@@ -150,7 +150,7 @@ export class QuickConsultController {
               active: true,
               role: { in: ['OWNER', 'DENTIST', 'SPECIALIST'] },
               ...visibleDoctors(currentTenant().branches?.scope),
-              ...(['OWN', 'ASSIGNED'].includes(schedule.scope) ? { id: ctx.membershipId } : {}),
+              ...(selfScheduling(ctx.role, schedule.scope) ? { id: ctx.membershipId } : {}),
             },
             select: { id: true, user: { select: { fullName: true } } },
           })
@@ -177,6 +177,7 @@ export class QuickConsultController {
         canReadClinical: !!grant('patient:read_clinical'),
         canQuote: !!grant('quote:write'),
         canSchedule: !!schedule,
+        selfSchedule: selfScheduling(ctx.role, schedule?.scope),
         doctors,
         chairs,
       };
@@ -298,7 +299,7 @@ export class QuickConsultController {
       if (body.appointment) {
         const { memberId, data } = body.appointment;
         if (
-          ['OWN', 'ASSIGNED'].includes(grant('schedule:write')?.scope ?? '') &&
+          selfScheduling(ctx.role, grant('schedule:write')?.scope) &&
           memberId !== ctx.membershipId
         )
           throw new AppError(403, 'FORBIDDEN', 'Solo puede agendar para su propio calendario.');

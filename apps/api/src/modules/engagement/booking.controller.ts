@@ -21,7 +21,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { mediaTypeOf } from '../practice/smile-image';
 import { ClinicConfig } from '../../common/config/clinic-config';
 import { Throttle } from '@nestjs/throttler';
-import { effectiveGrant } from '@dental/domain';
+import { selfScheduling, effectiveGrant } from '@dental/domain';
 import {
   addDays,
   FileMetadata,
@@ -66,7 +66,7 @@ const Manage = z.object({
 function checkDoctorScope(memberId: string, permission: 'schedule:write' | 'schedule:read') {
   const ctx = currentTenant();
   const g = effectiveGrant(ctx.role, permission, ctx.permissionsOverride);
-  if (!g || (['OWN', 'ASSIGNED'].includes(g.scope) && ctx.membershipId !== memberId))
+  if (!g || (selfScheduling(ctx.role, g.scope) && ctx.membershipId !== memberId))
     throw new AppError(403, 'FORBIDDEN', 'Solo puede gestionar su propia disponibilidad.');
 }
 export async function publicAppointment(tx: Tx, id: string) {
@@ -158,6 +158,33 @@ export class BookingController {
         diff: { ...data },
       });
       return { saved: true };
+    });
+  }
+
+  @Get('internal-availability')
+  @RequirePermission('schedule:write')
+  internalAvailability(@Query() raw: unknown) {
+    const input = z
+      .object({
+        memberId: z.uuid(),
+        chairId: z.uuid(),
+        day: z.iso.date(),
+        minutes: z.coerce.number().int().min(15).max(240),
+        excludeId: z.uuid().optional(),
+      })
+      .parse(raw);
+    const ctx = currentTenant();
+    checkDoctorScope(input.memberId, 'schedule:write');
+    return this.db.tenant(async (tx) => {
+      if (input.excludeId) {
+        const previous = await publicAppointment(tx, input.excludeId);
+        if (previous.memberId !== input.memberId)
+          throw new AppError(403, 'FORBIDDEN', 'La cita pertenece a otro profesional.');
+      }
+      return BookingService.available(tx, ctx.clinicId, input.day, {
+        ...input,
+        internalChair: input.chairId,
+      });
     });
   }
 

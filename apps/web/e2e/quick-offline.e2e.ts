@@ -76,8 +76,7 @@ test('consulta cifrada sin red, recarga, conflicto de agenda y sincronización s
     .getByLabel('Evolución clínica')
     .fill('Control guardado con el dispositivo desconectado.');
   await page.getByLabel('Preparar presupuesto', { exact: true }).check();
-  await page.getByLabel('Tratamiento presupuestado').fill('Profilaxis de control');
-  await page.getByLabel('Precio unitario (USD)').fill('60');
+  await page.getByLabel('Tratamiento presupuestado').selectOption('LIM-F');
   await page.getByLabel('Agendar próxima cita').check();
   await page
     .getByRole('combobox', { name: 'Profesional', exact: true })

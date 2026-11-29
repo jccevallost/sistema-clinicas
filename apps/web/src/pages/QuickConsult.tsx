@@ -9,12 +9,14 @@ import {
   addDays,
   localDay,
   QuickConsultDto,
+  SERVICE_CATALOG,
   type QuickConsultCommand,
   type QuickConsultReceipt,
 } from '@dental/shared';
 import { api, HttpError } from '../api';
 import { errorText, Feedback, Modal, money } from '../components/PracticeUI';
 import { fmtDate } from '../session';
+import { ServiceOptions, ToothOptions } from '../components/ServiceOptions';
 import { Icon } from '../components/Icon';
 import {
   enableVaultPasskey,
@@ -747,10 +749,20 @@ function ConsultForm({
         ...offlineChoices.filter((p) => !candidates.data?.some((c) => c.id === p.id)),
       ]
     : offlineChoices;
-  const [amount, setAmount] = useState(
-    prior?.quote ? (prior.quote.lines[0]!.unitCents / 100).toFixed(2) : '',
-  );
-  const [quantity, setQuantity] = useState(prior?.quote?.lines[0]?.quantity ?? 1);
+  const oldLine = prior?.quote?.lines[0];
+  const [serviceCode, setService] = useState(oldLine ? 'previous' : '');
+  const [tooth, setTooth] = useState<number | undefined>(oldLine?.tooth);
+  const [quantity, setQuantity] = useState(oldLine?.quantity ?? 1);
+  const service = SERVICE_CATALOG.find((item) => item.code === serviceCode);
+  const unitCents = service?.cents ?? oldLine?.unitCents ?? 0;
+  const description = service?.name ?? oldLine?.description ?? '';
+  const ownDoctor = ctx.selfSchedule
+    ? { id: ctx.memberId, user: { fullName: ctx.userName } }
+    : ctx.selfSchedule === undefined &&
+        ctx.doctors.length === 1 &&
+        ctx.doctors[0]?.id === ctx.memberId
+      ? ctx.doctors[0]
+      : undefined;
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (saving) return;
@@ -781,21 +793,23 @@ function ConsultForm({
         note: val('note') || undefined,
         quote: quote
           ? {
-              title: val('procedure'),
+              title: prior?.quote?.title ?? description,
               validUntil: val('valid'),
               status: 'DRAFT',
               lines: [
                 {
-                  description: val('procedure'),
+                  description,
+                  tooth,
                   quantity,
-                  unitCents: Math.round(Number(amount) * 100),
+                  unitCents,
                 },
+                ...(prior?.quote?.lines.slice(1) ?? []),
               ],
             }
           : undefined,
         appointment: appointment
           ? {
-              memberId: val('doctor'),
+              memberId: ownDoctor?.id ?? val('doctor'),
               data: {
                 chairId: val('chair'),
                 startsAt: siteInstant(
@@ -985,33 +999,48 @@ function ConsultForm({
             {quote && (
               <div className="form-grid">
                 <Field label="Tratamiento presupuestado">
-                  <input
-                    name="procedure"
+                  <select
                     required
-                    maxLength={1000}
-                    defaultValue={prior?.quote?.title}
-                  />
+                    value={serviceCode}
+                    onChange={(event) => {
+                      setService(event.target.value);
+                      const picked = SERVICE_CATALOG.find(
+                        (item) => item.code === event.target.value,
+                      );
+                      if (picked && !picked.tooth) setTooth(undefined);
+                    }}
+                  >
+                    <option value="">Seleccionar un servicio</option>
+                    {oldLine && (
+                      <option value="previous">
+                        {oldLine.description} · {money(oldLine.unitCents)}
+                      </option>
+                    )}
+                    <ServiceOptions />
+                  </select>
                 </Field>
+                {(service?.tooth || (serviceCode === 'previous' && oldLine?.tooth)) && (
+                  <Field label="Pieza FDI">
+                    <select
+                      required={!!service?.tooth}
+                      value={tooth ?? ''}
+                      onChange={(event) =>
+                        setTooth(event.target.value ? Number(event.target.value) : undefined)
+                      }
+                    >
+                      <ToothOptions required={!!service?.tooth} />
+                    </select>
+                  </Field>
+                )}
                 <Field label="Cantidad">
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
+                  <select
                     value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value))}
-                    required
-                  />
-                </Field>
-                <Field label="Precio unitario (USD)">
-                  <input
-                    type="number"
-                    min="0"
-                    max="1000000"
-                    step=".01"
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
+                    onChange={(event) => setQuantity(Number(event.target.value))}
+                  >
+                    {Array.from({ length: 100 }, (_, index) => (
+                      <option key={index + 1}>{index + 1}</option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="Válido hasta">
                   <input
@@ -1021,7 +1050,16 @@ function ConsultForm({
                     defaultValue={prior?.quote?.validUntil ?? addDays(localDay(), 30)}
                   />
                 </Field>
-                <strong>Total {money(Math.round(Number(amount) * 100) * quantity)}</strong>
+                <strong>
+                  Total{' '}
+                  {money(
+                    unitCents * quantity +
+                      (prior?.quote?.lines.slice(1) ?? []).reduce(
+                        (sum, line) => sum + line.quantity * line.unitCents,
+                        0,
+                      ),
+                  )}
+                </strong>
               </div>
             )}
           </>
@@ -1039,14 +1077,24 @@ function ConsultForm({
             {appointment && (
               <div className="form-grid">
                 <Field label="Profesional">
-                  <select name="doctor" required defaultValue={prior?.appointment?.memberId ?? ''}>
-                    <option value="">Seleccione</option>
-                    {ctx.doctors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.user.fullName}
-                      </option>
-                    ))}
-                  </select>
+                  {ownDoctor ? (
+                    <select disabled value={ownDoctor.id}>
+                      <option value={ownDoctor.id}>{ownDoctor.user.fullName}</option>
+                    </select>
+                  ) : (
+                    <select
+                      name="doctor"
+                      required
+                      defaultValue={prior?.appointment?.memberId ?? ''}
+                    >
+                      <option value="">Seleccione</option>
+                      {ctx.doctors.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.user.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </Field>
                 <Field label="Sillón">
                   <select

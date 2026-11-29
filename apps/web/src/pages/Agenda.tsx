@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams, Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Field, Skeleton } from '@dental/ui';
-import { siteInstant, type PracticeRecord } from '@dental/shared';
+import { type PracticeRecord } from '@dental/shared';
+import { selfScheduling } from '@dental/domain';
+import { CalendarPicker } from '../components/CalendarPicker';
+import './agenda-picker.css';
 import { api } from '../api';
 import { can, useMe } from '../session';
 import { addDays, dateLabel, localDay, timeLabel } from '../practice';
-import { AppointmentLink, SmartTimes } from '../components/AppointmentLinks';
+import { AppointmentLink } from '../components/AppointmentLinks';
 import './contact.css';
 import { Icon } from '../components/Icon';
 import {
@@ -21,167 +24,214 @@ import {
 } from '../components/PracticeUI';
 import type { Patient } from './Patients';
 
+const times = Array.from(
+  { length: 44 },
+  (_, index) =>
+    String(8 + Math.floor(index / 4)).padStart(2, '0') +
+    ':' +
+    String((index % 4) * 15).padStart(2, '0'),
+);
+const reasons = [
+  'Evaluación odontológica',
+  'Control',
+  'Limpieza y flúor',
+  'Control de ortodoncia',
+  'Restauración',
+  'Endodoncia',
+  'Urgencia',
+  'Rehabilitación',
+];
+
 export function AppointmentForm({
   onClose,
   patientId = '',
   recallId,
   appointment,
+  initialDay,
 }: {
-  onClose: () => void;
+  onClose: (savedDay?: string) => void;
   patientId?: string;
   recallId?: string;
   appointment?: PracticeRecord<'APPOINTMENT'>;
+  initialDay?: string;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
   const { data: me } = useMe();
-  const activeZone = me?.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
   const resources = useResources();
-  const zone = (id?: string) => resources.data?.chairs.find((c) => c.id === id)?.site.timezone;
+  const scoped = !!me && selfScheduling(me.role, me.grants['schedule:write']);
   const patients = useQuery({
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
   });
   const save = useSave('APPOINTMENT');
-  const recalls = useRecords('RECALL');
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
+  const recalls = useRecords('RECALL', undefined, !!recallId);
+  const [selectedDoctor, setDoctor] = useState(appointment?.memberId ?? '');
+  const [selectedChair, setChair] = useState(appointment?.data.chairId ?? '');
+  const chair =
+    resources.data?.chairs.find((chair) => chair.id === selectedChair) ?? resources.data?.chairs[0];
+  const doctor = scoped ? me.membershipId : selectedDoctor;
+  const zone =
+    chair?.site.timezone ??
+    me?.branches.sites.find((site) => site.id === me.branches.scope)?.timezone;
+  const today = localDay(new Date(), zone);
+  const [chosenDay, setDay] = useState(initialDay ?? '');
+  const day = chosenDay >= today ? chosenDay : today;
+  const [minutes, setMinutes] = useState(appointment?.data.minutes ?? 30);
+  const [selection, setSelection] = useState('');
+  const [reason, setReason] = useState(appointment?.data.reason ?? '');
+  const recall = recalls.data?.find((item) => item.id === recallId);
+  const slots = useQuery({
+    queryKey: ['internal-availability', doctor, chair?.id, day, minutes, appointment?.id],
+    enabled: !!doctor && !!chair,
+    queryFn: ({ signal }) => {
+      const filters = new URLSearchParams({
+        memberId: doctor,
+        chairId: chair!.id,
+        day,
+        minutes: String(minutes),
+      });
+      if (appointment) filters.set('excludeId', appointment.id);
+      return api<{ startsAt: string; timezone: string }[]>(
+        '/booking/internal-availability?' + filters,
+        { signal },
+      );
+    },
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+  const startsByTime = new Map(
+    (slots.data ?? []).map((slot) => [timeLabel(slot.startsAt, slot.timezone), slot.startsAt]),
+  );
+  const chosen = slots.data?.find((slot) => slot.startsAt === selection);
+  const days = [...new Set([...times, ...startsByTime.keys()])].sort();
+  const reasonChoices = [
+    ...new Set(
+      [appointment?.data.reason, recall?.data.reason, ...reasons].filter(
+        (item): item is string => !!item,
+      ),
+    ),
+  ];
+  const pinnedPatient = appointment?.patientId ?? patientId;
+  const pinnedName = patients.data?.find((patient) => patient.id === pinnedPatient);
+  const doctorName = resources.data?.doctors.find((item) => item.id === doctor)?.user.fullName;
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!chosen || !doctor || !chair) return;
+    const fields = new FormData(event.currentTarget);
     try {
-      await save.mutateAsync({
-        recallId,
+      const row = await save.mutateAsync({
         id: appointment?.id,
         version: appointment?.version,
-        patientId: appointment?.patientId ?? String(f.get('patient')),
-        memberId: appointment?.memberId ?? String(f.get('doctor')),
+        recallId,
+        memberId: doctor,
+        patientId: pinnedPatient || String(fields.get('patient')),
         data: {
-          startsAt: siteInstant(
-            String(f.get('day')),
-            String(f.get('time')),
-            zone(String(f.get('chair'))),
-          ),
-          minutes: Number(f.get('minutes')),
-          chairId: String(f.get('chair')),
-          reason: String(f.get('reason')),
+          startsAt: chosen.startsAt,
+          chairId: chair.id,
+          minutes,
+          reason: reason || recall?.data.reason || 'Evaluación odontológica',
           status: appointment?.data.status ?? 'SCHEDULED',
-          recallDays: Number(f.get('recallDays')),
-          notes: String(f.get('notes') ?? ''),
+          recallDays: Number(fields.get('recallDays')),
+          notes: String(fields.get('notes') ?? ''),
         },
       });
-      onClose();
+      onClose(localDay(new Date(row.data.startsAt), zone));
     } catch {
-      /* mutation feedback */
+      await slots.refetch();
     }
   }
   return (
-    <Modal title={appointment ? 'Reprogramar cita' : 'Nueva cita'} onClose={onClose}>
-      <form ref={formRef} onSubmit={(e) => void submit(e)}>
-        {appointment && (
-          <SmartTimes
-            appointment={appointment}
-            onChoose={(s) => {
-              const form = formRef.current;
-              if (!form) return;
-              for (const [name, value] of Object.entries({
-                day: localDay(new Date(s.startsAt), s.timezone),
-                time: timeLabel(s.startsAt, s.timezone),
-                chair: s.chairId,
-                minutes: String(appointment.data.minutes),
-              })) {
-                const field = form.elements.namedItem(name) as HTMLInputElement;
-                field.value = value;
-              }
-            }}
-          />
-        )}
-        <div className="form-grid">
+    <Modal title={appointment ? 'Reprogramar cita' : 'Nueva cita'} onClose={() => onClose()} wide>
+      <form className="appointment-picker" onSubmit={(event) => void submit(event)}>
+        <div className="appointment-fields form-grid">
           <Field label="Paciente">
-            <select
-              name="patient"
-              defaultValue={appointment?.patientId ?? patientId}
-              required
-              disabled={!!appointment}
-            >
-              <option value="">Seleccionar paciente</option>
-              {patients.data?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.firstName} {p.lastName}
+            <select name="patient" defaultValue={pinnedPatient} required disabled={!!pinnedPatient}>
+              {pinnedPatient ? (
+                <option value={pinnedPatient}>
+                  {pinnedName
+                    ? pinnedName.firstName + ' ' + pinnedName.lastName
+                    : 'Paciente de la ficha'}
                 </option>
-              ))}
+              ) : (
+                <>
+                  <option value="">Seleccionar paciente</option>
+                  {patients.data?.map((patient) => (
+                    <option key={patient.id} value={patient.id}>
+                      {patient.firstName} {patient.lastName}
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
           </Field>
           <Field label="Profesional">
-            <select
-              name="doctor"
-              defaultValue={appointment?.memberId ?? ''}
-              required
-              disabled={!!appointment}
-            >
-              <option value="">Seleccionar profesional</option>
-              {resources.data?.doctors.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.user.fullName}
+            {scoped || appointment ? (
+              <select disabled value={doctor}>
+                <option value={doctor}>
+                  {scoped ? me.user.fullName : (doctorName ?? 'Profesional asignado')}
                 </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Fecha">
-            <input
-              name="day"
-              type="date"
-              min={localDay(new Date(), activeZone)}
-              defaultValue={
-                appointment
-                  ? localDay(new Date(appointment.data.startsAt), zone(appointment.data.chairId))
-                  : localDay(new Date(), activeZone)
-              }
-              required
-            />
-          </Field>
-          <Field label="Hora">
-            <input
-              name="time"
-              type="time"
-              defaultValue={
-                appointment
-                  ? timeLabel(appointment.data.startsAt, zone(appointment.data.chairId))
-                  : '09:00'
-              }
-              required
-            />
-          </Field>
-          <Field label="Duración">
-            <select name="minutes" defaultValue={appointment?.data.minutes ?? 30}>
-              {[15, 30, 45, 60, 90, 120].map((n) => (
-                <option key={n} value={n}>
-                  {n} minutos
-                </option>
-              ))}
-            </select>
+              </select>
+            ) : (
+              <select
+                value={doctor}
+                onChange={(event) => {
+                  setDoctor(event.target.value);
+                  setSelection('');
+                }}
+                required
+              >
+                <option value="">Seleccionar profesional</option>
+                {resources.data?.doctors.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.user.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
           </Field>
           <Field label="Sillón y sede">
-            <select name="chair" defaultValue={appointment?.data.chairId ?? ''} required>
+            <select
+              value={chair?.id ?? ''}
+              required
+              onChange={(event) => {
+                setChair(event.target.value);
+                setSelection('');
+              }}
+            >
               <option value="">Seleccionar sillón</option>
-              {resources.data?.chairs.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {c.name} · {c.site.name}
+              {resources.data?.chairs.map((item) => (
+                <option value={item.id} key={item.id}>
+                  {item.name} · {item.site.name}
                 </option>
               ))}
             </select>
           </Field>
-          <div className="span-2">
-            <Field label="Motivo de atención">
-              <input
-                name="reason"
-                defaultValue={
-                  appointment?.data.reason ??
-                  recalls.data?.find((r) => r.id === recallId)?.data.reason
-                }
-                placeholder="Ej. Evaluación y plan de tratamiento"
-                required
-                maxLength={1000}
-              />
-            </Field>
-          </div>
+          <Field label="Duración">
+            <select
+              value={minutes}
+              onChange={(event) => {
+                setMinutes(Number(event.target.value));
+                setSelection('');
+              }}
+            >
+              {[...new Set([15, 30, 45, 60, 90, 120, minutes])]
+                .sort((a, b) => a - b)
+                .map((length) => (
+                  <option value={length} key={length}>
+                    {length} minutos
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="Motivo de atención">
+            <select
+              value={reason || recall?.data.reason || reasons[0]}
+              onChange={(event) => setReason(event.target.value)}
+            >
+              {reasonChoices.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Control después de la atención">
             <select name="recallDays" defaultValue={appointment?.data.recallDays ?? 0}>
               <option value="0">Sin control automático</option>
@@ -191,24 +241,84 @@ export function AppointmentForm({
               <option value="180">A los 6 meses</option>
             </select>
           </Field>
-          <Field label="Nota de recepción">
-            <input
-              name="notes"
-              defaultValue={appointment?.data.notes}
-              placeholder="Indicación para la atención"
-            />
-          </Field>
         </div>
-        <p className="note">
-          <Icon name="spark" size={15} /> Al completar la atención, se creará el control pendiente
-          según el intervalo elegido por el profesional.
-        </p>
+        <div className="appointment-availability">
+          <div>
+            <h3>Fecha</h3>
+            <CalendarPicker
+              value={day}
+              min={today}
+              max={addDays(today, 90)}
+              onChange={(next) => {
+                setDay(next);
+                setSelection('');
+              }}
+            />
+          </div>
+          <section aria-label="Horarios de la cita">
+            <h3>Hora · {dateLabel(day)}</h3>
+            {!doctor || !chair ? (
+              <p className="muted">Selecciona el profesional y el sillón para ver los horarios.</p>
+            ) : slots.isLoading ? (
+              <Skeleton label="Buscando horarios" rows={3} />
+            ) : (
+              !slots.isError && (
+                <>
+                  <div className="availability-legend">
+                    <span>
+                      <i />
+                      Disponible
+                    </span>
+                    <span>
+                      <i />
+                      No disponible
+                    </span>
+                  </div>
+                  <div className="time-grid">
+                    {days.map((time) => {
+                      const start = startsByTime.get(time);
+                      return (
+                        <button
+                          type="button"
+                          key={time}
+                          disabled={!start}
+                          aria-pressed={!!start && selection === start}
+                          aria-label={time + ' ' + (start ? 'disponible' : 'no disponible')}
+                          onClick={() => setSelection(start!)}
+                        >
+                          {time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!startsByTime.size && (
+                    <p className="muted">
+                      No hay horarios libres. Prueba otra fecha, duración o sillón.
+                    </p>
+                  )}
+                </>
+              )
+            )}
+            <Feedback error={slots.error} />
+          </section>
+        </div>
+        <details className="appointment-extra">
+          <summary>Agregar nota de recepción</summary>
+          <Field label="Nota de recepción">
+            <textarea name="notes" defaultValue={appointment?.data.notes} maxLength={1000} />
+          </Field>
+        </details>
         <Feedback error={save.error ?? resources.error ?? patients.error} />
         <div className="form-footer">
-          <Button variant="secondary" type="button" onClick={onClose}>
+          <span className="muted">
+            {chosen
+              ? dateLabel(day) + ' · ' + timeLabel(chosen.startsAt, chosen.timezone)
+              : 'Selecciona una hora disponible'}
+          </span>
+          <Button type="button" variant="secondary" onClick={() => onClose()}>
             Cancelar
           </Button>
-          <Button disabled={save.isPending}>
+          <Button busy={save.isPending} disabled={!chosen}>
             {appointment ? 'Guardar nueva fecha' : 'Agendar cita'}
           </Button>
         </div>
@@ -221,11 +331,16 @@ export function Agenda() {
   const { data: me } = useMe();
   const [params, setParams] = useSearchParams();
   const activeZone = me?.branches.sites.find((s) => s.id === me.branches.scope)?.timezone;
+  const dateDropdown = useRef<HTMLDetailsElement>(null);
   const [selectedDay, setDay] = useState('');
   const day = selectedDay || params.get('day') || localDay(new Date(), activeZone);
   const [doctor, setDoctor] = useState('all');
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [show, setShow] = useState(params.has('nuevo'));
+  const self = !!me && selfScheduling(me.role, me.grants['schedule:write']);
+  const canManage = (row: PracticeRecord<'APPOINTMENT'>) =>
+    can(me, 'schedule:write') && (!self || row.memberId === me?.membershipId);
+
   const [selected, setSelected] = useState<PracticeRecord<'APPOINTMENT'> | null>(null);
   const [reschedule, setReschedule] = useState<PracticeRecord<'APPOINTMENT'> | null>(null);
   const appointments = useRecords('APPOINTMENT');
@@ -250,18 +365,24 @@ export function Agenda() {
   }, [activeZone, appointments.data, linkedAppointment, params, setParams]);
   const save = useSave('APPOINTMENT');
   const doctors = resources.data?.doctors.filter((d) => doctor === 'all' || d.id === doctor) ?? [];
-  const rows = (appointments.data ?? [])
-    .filter(
-      (a) =>
-        localDay(new Date(a.data.startsAt), zone(a.data.chairId)) === day &&
-        (doctor === 'all' || a.memberId === doctor),
-    )
-    .sort((a, b) => a.data.startsAt.localeCompare(b.data.startsAt));
+  const byDay = new Map<string, PracticeRecord<'APPOINTMENT'>[]>();
+  for (const appointment of appointments.data ?? []) {
+    if (doctor !== 'all' && appointment.memberId !== doctor) continue;
+    const key = localDay(new Date(appointment.data.startsAt), zone(appointment.data.chairId));
+    const visits = byDay.get(key) ?? [];
+    visits.push(appointment);
+    byDay.set(key, visits);
+  }
+  const rows = [...(byDay.get(day) ?? [])].sort((left, right) =>
+    left.data.startsAt.localeCompare(right.data.startsAt),
+  );
+  const week = addDays(day, -((new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7));
   const patientName = (id: string | null) => {
     const p = patients.data?.find((p) => p.id === id);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
-  const close = () => {
+  const close = (savedDay?: string) => {
+    if (savedDay) setDay(savedDay);
     setShow(false);
     setParams({});
   };
@@ -310,12 +431,19 @@ export function Agenda() {
             <Button variant="secondary" onClick={() => setDay(localDay(new Date(), activeZone))}>
               Hoy
             </Button>
-            <input
-              aria-label="Fecha de agenda"
-              type="date"
-              value={day}
-              onChange={(e) => setDay(e.target.value)}
-            />
+            <details className="agenda-date-dropdown" ref={dateDropdown}>
+              <summary>
+                <Icon name="calendar" size={17} /> Elegir fecha
+              </summary>
+              <CalendarPicker
+                key={day}
+                value={day}
+                onChange={(next) => {
+                  setDay(next);
+                  dateDropdown.current?.removeAttribute('open');
+                }}
+              />
+            </details>
           </div>
           <div className="row center">
             <select
@@ -338,6 +466,30 @@ export function Agenda() {
             </Button>
           </div>
         </div>
+        <nav className="agenda-week" aria-label="Días de la semana">
+          {Array.from({ length: 7 }, (_, index) => {
+            const date = addDays(week, index);
+            const label = new Intl.DateTimeFormat('es-EC', {
+              weekday: 'short',
+              timeZone: 'UTC',
+            }).format(new Date(date + 'T12:00:00Z'));
+            const count = byDay.get(date)?.length ?? 0;
+            return (
+              <button
+                type="button"
+                key={date}
+                aria-pressed={day === date}
+                onClick={() => setDay(date)}
+              >
+                <span>{label}</span>
+                <strong>{Number(date.slice(-2))}</strong>
+                <small>
+                  {count ? count + ' ' + (count === 1 ? 'cita' : 'citas') : 'Sin citas'}
+                </small>
+              </button>
+            );
+          })}
+        </nav>
         <Feedback error={appointments.error ?? resources.error ?? patients.error} />
         {appointments.isLoading ? (
           <Skeleton label="Cargando agenda" />
@@ -472,11 +624,19 @@ export function Agenda() {
         <AppointmentForm
           patientId={params.get('paciente') ?? ''}
           recallId={params.get('control') ?? undefined}
+          initialDay={day}
           onClose={close}
         />
       )}
       {reschedule && (
-        <AppointmentForm appointment={reschedule} onClose={() => setReschedule(null)} />
+        <AppointmentForm
+          appointment={reschedule}
+          initialDay={day}
+          onClose={(savedDay) => {
+            if (savedDay) setDay(savedDay);
+            setReschedule(null);
+          }}
+        />
       )}
       {selected && (
         <Modal title="Detalle de la cita" onClose={() => setSelected(null)}>
@@ -508,13 +668,13 @@ export function Agenda() {
               <dd>{selected.data.notes || 'Sin nota'}</dd>
             </dl>
             <Link to={`/pacientes/${selected.patientId}`}>Abrir ficha del paciente</Link>
-            {can(me, 'schedule:write') &&
+            {canManage(selected) &&
               ['SCHEDULED', 'CONFIRMED'].includes(selected.data.status) &&
               Date.parse(selected.data.startsAt) > Date.now() && (
                 <AppointmentLink id={selected.id} />
               )}
             <Feedback error={save.error} />
-            {can(me, 'schedule:write') && (
+            {canManage(selected) && (
               <div className="page-actions">
                 {selected.data.status === 'SCHEDULED' && (
                   <Button disabled={save.isPending} onClick={() => void change('CONFIRMED')}>

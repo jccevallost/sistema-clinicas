@@ -503,3 +503,73 @@
 .dental-shell .schedule-event[data-compact='true'] small {
   display: none;
 }
+a.dashboard-metric {
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+}
+.dashboard-metric .card {
+  height: 100%;
+  transition:
+    border-color 150ms,
+    background 150ms;
+}
+.dashboard-metric:hover .card {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.quote-services {
+  display: grid;
+  gap: var(--space-2);
+}
+.quote-services .line-item-form {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  align-items: end;
+}
+.quote-services .line-item-form .field {
+  margin: 0;
+}
+.quote-line-price {
+  display: grid;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+}
+.quote-line-price span {
+  color: var(--muted);
+  font-size: 0.77rem;
+}
+@media (max-width: 767px) {
+  .quote-services .line-item-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.quote-extra summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+  padding: var(--space-2) 0;
+}
+.quote-editor .form-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 3;
+  padding: var(--space-2) 0;
+  flex-wrap: wrap;
+}
+.quote-editor .quote-total {
+  background: transparent;
+  padding: 0;
+  margin: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+@media (min-width: 768px) {
+  .quote-services .line-item-form {
+    grid-template-columns: minmax(0, 1fr) 110px 74px 95px 44px;
+  }
+}

@@ -1,5 +1,6 @@
 import { APPOINTMENT_STATUSES, QUOTE_STATUSES } from '@dental/domain';
 import { z } from 'zod';
+import { FDI_GROUPS } from './service-catalog.js';
 
 export const RECORD_KINDS = [
   'APPOINTMENT',
@@ -16,15 +17,13 @@ export const RECORD_KINDS = [
 export type RecordKind = (typeof RECORD_KINDS)[number];
 const text = z.string().trim().min(1).max(1000);
 const cents = z.number().int().min(0).max(100_000_000);
+const fdiTeeth = new Set<number>(FDI_GROUPS.flatMap((group) => [...group.teeth]));
 export const Tooth = z
   .number()
   .int()
   .refine(
-    (n) =>
-      [1, 2, 3, 4].includes(Math.floor(n / 10))
-        ? n % 10 >= 1 && n % 10 <= 8
-        : [5, 6, 7, 8].includes(Math.floor(n / 10)) && n % 10 >= 1 && n % 10 <= 5,
-    'Pieza FDI inválida',
+    (piece) => fdiTeeth.has(piece),
+    'Selecciona una pieza FDI válida de la dentición permanente o temporal.',
   );
 export const Surface = z.enum(['V', 'L', 'M', 'D', 'O', 'TOTAL']);
 export const DENTAL_CONDITIONS = {
@@ -95,7 +94,10 @@ export const QuoteData = z.object({
     .array(
       z.object({
         description: text,
-        tooth: Tooth.optional(),
+        tooth: z.preprocess(
+          (value) => (value === null || value === '' ? undefined : value),
+          Tooth.optional(),
+        ),
         quantity: z.number().int().min(1).max(100),
         unitCents: cents,
       }),

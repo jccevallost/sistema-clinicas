@@ -2159,6 +2159,20 @@
         ]
       }
     },
+    "/api/v1/booking/internal-availability": {
+      "get": {
+        "operationId": "BookingController_internalAvailability",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Booking"
+        ]
+      }
+    },
     "/api/v1/booking/alternatives/{appointmentId}": {
       "get": {
         "operationId": "BookingController_alternatives",

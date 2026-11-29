@@ -107,6 +107,7 @@ async function available(
     memberId?: string;
     minutes?: number;
     excludeId?: string;
+    internalChair?: string;
   } = {},
 ) {
   const [windows, doctors, chairs, appts, leaves] = await Promise.all([
@@ -159,11 +160,51 @@ async function available(
       },
     }),
   ]);
+  const hours = windows.map((entry) => ({
+    memberId: entry.key.split(':')[0],
+    siteId: entry.siteId,
+    hours: Hours.parse(entry.data),
+  }));
+  const requested = chairs.find((chair) => chair.id === opts.internalChair);
+  const internalHours =
+    requested && opts.memberId
+      ? hours.find(
+          (row) =>
+            row.hours.enabled &&
+            row.memberId === opts.memberId &&
+            (row.siteId === requested.siteId ||
+              chairs.some(
+                (chair) => chair.id === row.hours.chairId && chair.siteId === requested.siteId,
+              )),
+        )
+      : undefined;
+  const entries = opts.internalChair
+    ? requested
+      ? [
+          {
+            memberId: opts.memberId,
+            hours: {
+              ...internalHours?.hours,
+              enabled: internalHours?.hours.enabled ?? true,
+              days: internalHours?.hours.days ?? [0, 1, 2, 3, 4, 5, 6],
+              start:
+                internalHours?.hours.start ??
+                (Object.keys(requested.site.openingHours as object).length ? '00:00' : '08:00'),
+              end:
+                internalHours?.hours.end ??
+                (Object.keys(requested.site.openingHours as object).length ? '24:00' : '19:00'),
+              minutes: internalHours?.hours.minutes ?? '30',
+              chairId: requested.id,
+            },
+          },
+        ]
+      : []
+    : hours;
   const slots: Slot[] = [];
-  for (const entry of windows) {
-    const h = Hours.parse(entry.data),
-      chair = chairs.find((c) => c.id === h.chairId),
-      doctor = doctors.find((d) => d.id === entry.key.split(':')[0]);
+  for (const entry of entries) {
+    const h = entry.hours;
+    const chair = chairs.find((chair) => chair.id === h.chairId);
+    const doctor = doctors.find((doctor) => doctor.id === entry.memberId);
     if (
       !h.enabled ||
       !chair ||
@@ -202,7 +243,7 @@ async function available(
       const start = Date.parse(instant),
         end = start + minutes * 60000;
       if (
-        start < Date.now() + 15 * 60000 ||
+        start < Date.now() + (opts.internalChair ? 0 : 15 * 60000) ||
         !ranges.some(([a, b]) => t >= minuteOfDay(a) && t + minutes <= minuteOfDay(b))
       )
         continue;

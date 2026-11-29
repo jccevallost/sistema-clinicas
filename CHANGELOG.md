@@ -1,5 +1,8 @@
 ## Sin publicar — 2026-11-28
 
+- Ajustes del bloque E. La agenda permite elegir día y hora mediante calendario y franjas de disponibilidad. El profesional clínico agenda con su propia membresía. Las tarjetas de Inicio abren sus módulos.
+- Presupuestos y consulta rápida ofrecen servicios con precios base de demostración y selección FDI por dentición. Los servicios generales se guardan sin pieza.
+
 - Bloque E. Menú lateral contraíble y navegación móvil por rol, búsqueda por teclado de pacientes, citas y pantallas, modo claro y oscuro con acento de la clínica y estados de carga y validación.
 - La consulta rápida muestra la cola en el panel, reintenta el envío con intervalos crecientes y permite conservar la evolución ante un choque de agenda. La frase se puede recuperar con sesión y confirmación de contraseña. Los dispositivos con WebAuthn PRF pueden habilitar el desbloqueo local.
 

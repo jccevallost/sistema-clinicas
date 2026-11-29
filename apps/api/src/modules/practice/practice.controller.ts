@@ -19,7 +19,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { effectiveGrant, type Permission } from '@dental/domain';
+import { selfScheduling, effectiveGrant, type Permission } from '@dental/domain';
 import {
   addDays,
   daysInclusive,
@@ -343,6 +343,12 @@ export class PracticeController {
         ? await tx.practiceTimeline.findFirst({ where: { id, kind, deletedAt: null } })
         : null;
       if (id && !previous) throw new AppError(404, 'NOT_FOUND', 'Registro no encontrado.');
+      const ownSchedule = kind === 'APPOINTMENT' && selfScheduling(ctx.role, grant.scope);
+      if (
+        (grant.scope === 'OWN' || ownSchedule) &&
+        (body.memberId !== ctx.membershipId || (previous && previous.memberId !== ctx.membershipId))
+      )
+        throw new AppError(403, 'FORBIDDEN', 'Solo puede modificar su propia agenda.');
       if (previous && previous.version !== body.version)
         throw new AppError(
           409,
@@ -354,8 +360,6 @@ export class PracticeController {
         (previous.patientId !== body.patientId || previous.memberId !== body.memberId)
       )
         throw new AppError(409, 'IMMUTABLE_LINK', 'Los vínculos del registro no pueden cambiarse.');
-      if (grant.scope === 'OWN' && body.memberId !== ctx.membershipId)
-        throw new AppError(403, 'FORBIDDEN', 'Solo puede modificar su propia agenda.');
       if (PATIENT_KINDS.includes(kind)) {
         if (!body.patientId) throw new AppError(400, 'PATIENT_REQUIRED', 'Seleccione un paciente.');
         await this.patientScope(tx, body.patientId);

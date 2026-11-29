@@ -15,6 +15,12 @@ test('navegación por rol, búsqueda con teclado, modo oscuro y menú móvil', a
   await page.getByLabel('Contraseña').fill(fx.password);
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mi día', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: /Pacientes en directorio/ }).click();
+  await expect(page).toHaveURL(/\/pacientes$/);
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Mi día', exact: true })
+    .click();
   const desktop = page.getByRole('navigation', { name: 'Menú principal' });
   expect((await desktop.getByRole('link').allTextContents()).slice(2, 6)).toEqual([
     'Agenda',
@@ -108,4 +114,20 @@ test('navegación por rol, búsqueda con teclado, modo oscuro y menú móvil', a
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
     .analyze();
   expect(audit.violations).toEqual([]);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.getByRole('button', { name: 'Salir', exact: true }).click();
+  await page.getByLabel('Correo electrónico').fill(fx.emails.specialist);
+  await page.getByLabel('Contraseña').fill(fx.password);
+  await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Agenda', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Nueva cita', exact: true }).click();
+  const appointment = page.getByRole('dialog', { name: 'Nueva cita' });
+  const professional = appointment.getByRole('combobox', { name: 'Profesional', exact: true });
+  await expect(professional).toBeDisabled();
+  await expect(professional.locator('option')).toHaveText(['Dr. Iván Especialista']);
+  await expect(appointment.locator('input[type="date"],input[type="time"]')).toHaveCount(0);
 });

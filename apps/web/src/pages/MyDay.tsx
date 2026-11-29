@@ -106,6 +106,8 @@ export function MyDay() {
         {[
           {
             label: 'Citas de hoy',
+            to: '/agenda',
+            visible: can(me, 'schedule:read'),
             value: rows.length,
             icon: 'calendar' as const,
             color: '',
@@ -113,6 +115,8 @@ export function MyDay() {
           },
           {
             label: 'Pacientes en directorio',
+            to: '/pacientes',
+            visible: can(me, 'patient:read_demographics'),
             value: patients.data?.length ?? 0,
             icon: 'users' as const,
             color: 'blue',
@@ -120,6 +124,8 @@ export function MyDay() {
           },
           {
             label: 'Controles por agendar',
+            to: '/asistente',
+            visible: can(me, 'schedule:read'),
             value: pending.length,
             icon: 'clock' as const,
             color: 'orange',
@@ -127,6 +133,8 @@ export function MyDay() {
           },
           {
             label: 'Interconsultas abiertas',
+            to: '/interconsultas',
+            visible: can(me, 'patient:read_clinical'),
             value:
               referrals.data?.filter((r) => ['REQUESTED', 'ACCEPTED'].includes(r.data.status))
                 .length ?? 0,
@@ -136,18 +144,30 @@ export function MyDay() {
               ? 'En seguimiento con el equipo'
               : 'Acceso según tu rol',
           },
-        ].map((s) => (
-          <Metric
-            key={s.label}
-            label={s.label}
-            value={
-              appointments.isLoading ? <Skeleton label={'Cargando ' + s.label} rows={1} /> : s.value
-            }
-            period={dateLabel(today)}
-            variation={s.sub}
-            icon={<Icon name={s.icon} />}
-          />
-        ))}
+        ]
+          .filter((metric) => metric.visible)
+          .map((s) => (
+            <Link
+              aria-label={s.label + ' · ' + s.value}
+              key={s.label}
+              to={s.to}
+              className="dashboard-metric"
+            >
+              <Metric
+                label={s.label}
+                value={
+                  appointments.isLoading ? (
+                    <Skeleton label={'Cargando ' + s.label} rows={1} />
+                  ) : (
+                    s.value
+                  )
+                }
+                period={dateLabel(today)}
+                variation={s.sub}
+                icon={<Icon name={s.icon} />}
+              />
+            </Link>
+          ))}
       </div>
       <Feedback error={appointments.error ?? patients.error ?? recalls.error} />
       <div className="two-col">
