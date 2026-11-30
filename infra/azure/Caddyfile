@@ -1,0 +1,11 @@
+{$SITE_HOST} {
+	encode zstd gzip
+	handle /api/* {
+		reverse_proxy api:3100
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}

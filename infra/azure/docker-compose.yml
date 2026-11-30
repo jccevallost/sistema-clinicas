@@ -1,0 +1,62 @@
+# Demo en una VM de Azure: panel + API + worker + PostgreSQL + Redis detrás de Caddy (HTTPS automático).
+# Secretos en .env junto a este archivo (solo en la VM). Solo Caddy expone puertos.
+name: sistemaclinicas
+
+services:
+  postgres:
+    image: postgres:18.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dental
+      POSTGRES_USER: dental_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ['postgres', '-c', 'shared_buffers=96MB', '-c', 'max_connections=40']
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U dental_admin -d dental']
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.2.11-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '48mb', '--requirepass', '${REDIS_PASSWORD:?}']
+    volumes:
+      - redis_data:/data
+
+  api:
+    image: sistemaclinicas-app:demo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256
+      HOST: 0.0.0.0
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker:
+    image: sistemaclinicas-app:demo
+    restart: unless-stopped
+    command: ['node', 'apps/worker/dist/main.js']
+    env_file: .env
+    environment:
+      NODE_OPTIONS: --max-old-space-size=160
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      SITE_HOST: ${SITE_HOST:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro
+      - caddy_data:/data
+
+volumes:
+  pgdata:
+  redis_data:
+  caddy_data:

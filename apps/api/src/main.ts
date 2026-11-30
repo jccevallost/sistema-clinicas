@@ -7,7 +7,7 @@ async function main() {
     jsonDocumentUrl: 'docs/openapi.json',
   });
   const port = Number(process.env.PORT ?? 3100);
-  await app.listen(port, '127.0.0.1');
+  await app.listen(port, process.env.HOST ?? '127.0.0.1'); // HOST=0.0.0.0 solo dentro de un contenedor
   console.log(`API en http://127.0.0.1:${port}/api/v1 · OpenAPI en http://127.0.0.1:${port}/docs`);
 }
 void main();
