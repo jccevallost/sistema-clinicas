@@ -48,12 +48,16 @@ export function AppointmentForm({
   recallId,
   appointment,
   initialDay,
+  initialDoctor = '',
+  initialTime = '',
 }: {
   onClose: (savedDay?: string) => void;
   patientId?: string;
   recallId?: string;
   appointment?: PracticeRecord<'APPOINTMENT'>;
   initialDay?: string;
+  initialDoctor?: string;
+  initialTime?: string;
 }) {
   const { data: me } = useMe();
   const resources = useResources();
@@ -64,7 +68,7 @@ export function AppointmentForm({
   });
   const save = useSave('APPOINTMENT');
   const recalls = useRecords('RECALL', undefined, !!recallId);
-  const [selectedDoctor, setDoctor] = useState(appointment?.memberId ?? '');
+  const [selectedDoctor, setDoctor] = useState(appointment?.memberId ?? initialDoctor);
   const [selectedChair, setChair] = useState(appointment?.data.chairId ?? '');
   const chair =
     resources.data?.chairs.find((chair) => chair.id === selectedChair) ?? resources.data?.chairs[0];
@@ -101,6 +105,8 @@ export function AppointmentForm({
   const startsByTime = new Map(
     (slots.data ?? []).map((slot) => [timeLabel(slot.startsAt, slot.timezone), slot.startsAt]),
   );
+  const preset = !selection && initialTime ? startsByTime.get(initialTime) : undefined;
+  if (preset) setSelection(preset);
   const chosen = slots.data?.find((slot) => slot.startsAt === selection);
   const days = [...new Set([...times, ...startsByTime.keys()])].sort();
   const reasonChoices = [
@@ -205,23 +211,27 @@ export function AppointmentForm({
               ))}
             </select>
           </Field>
-          <Field label="Duración">
-            <select
-              value={minutes}
-              onChange={(event) => {
-                setMinutes(Number(event.target.value));
-                setSelection('');
-              }}
-            >
+          <div className="field">
+            <span>Duración</span>
+            <div className="chip-row" role="group" aria-label="Duración">
               {[...new Set([15, 30, 45, 60, 90, 120, minutes])]
-                .sort((a, b) => a - b)
+                .sort((x, y) => x - y)
                 .map((length) => (
-                  <option value={length} key={length}>
-                    {length} minutos
-                  </option>
+                  <button
+                    type="button"
+                    key={length}
+                    className="chip"
+                    aria-pressed={minutes === length}
+                    onClick={() => {
+                      setMinutes(length);
+                      setSelection('');
+                    }}
+                  >
+                    {length} min
+                  </button>
                 ))}
-            </select>
-          </Field>
+            </div>
+          </div>
           <Field label="Motivo de atención">
             <select
               value={reason || recall?.data.reason || reasons[0]}
@@ -334,10 +344,14 @@ export function Agenda() {
   const dateDropdown = useRef<HTMLDetailsElement>(null);
   const [selectedDay, setDay] = useState('');
   const day = selectedDay || params.get('day') || localDay(new Date(), activeZone);
-  const [doctor, setDoctor] = useState('all');
-  const [view, setView] = useState<'calendar' | 'list'>('calendar');
-  const [show, setShow] = useState(params.has('nuevo'));
   const self = !!me && selfScheduling(me.role, me.grants['schedule:write']);
+  const [chosenDoctor, setDoctor] = useState('all');
+  const doctor = self ? me.membershipId : chosenDoctor;
+  const statusFilter = params.get('estado');
+  const [chosenView, setView] = useState<'calendar' | 'list'>('calendar');
+  const view = statusFilter ? 'list' : chosenView;
+  const [show, setShow] = useState(params.has('nuevo'));
+  const [slotPick, setSlotPick] = useState<{ doctor: string; time: string } | null>(null);
   const canManage = (row: PracticeRecord<'APPOINTMENT'>) =>
     can(me, 'schedule:write') && (!self || row.memberId === me?.membershipId);
 
@@ -345,6 +359,15 @@ export function Agenda() {
   const [reschedule, setReschedule] = useState<PracticeRecord<'APPOINTMENT'> | null>(null);
   const appointments = useRecords('APPOINTMENT');
   const resources = useResources();
+  const hours = useQuery({
+    queryKey: ['booking-hours'],
+    queryFn: () =>
+      api<
+        { key: string; data: { enabled: boolean; days: number[]; start: string; end: string } }[]
+      >('/booking/hours'),
+    enabled: can(me, 'schedule:read'),
+  });
+  const leaves = useRecords('LEAVE', undefined, can(me, 'config:users'));
   const zone = (id?: string) => resources.data?.chairs.find((c) => c.id === id)?.site.timezone;
   const patients = useQuery({
     queryKey: ['patients', 'all'],
@@ -373,9 +396,24 @@ export function Agenda() {
     visits.push(appointment);
     byDay.set(key, visits);
   }
-  const rows = [...(byDay.get(day) ?? [])].sort((left, right) =>
-    left.data.startsAt.localeCompare(right.data.startsAt),
-  );
+  const rows = [...(byDay.get(day) ?? [])]
+    .filter((row) => !statusFilter || row.data.status === statusFilter)
+    .sort((left, right) => left.data.startsAt.localeCompare(right.data.startsAt));
+  const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
+  // Minutes from 08:00 that each professional works today; [] means off (vacation or no hours).
+  const workRange = (memberId: string): [number, number] | null => {
+    const onLeave = leaves.data?.some(
+      (l) =>
+        l.memberId === memberId &&
+        l.data.status === 'APPROVED' &&
+        l.data.startsOn <= day &&
+        l.data.endsOn >= day,
+    );
+    const h = hours.data?.find((row) => row.key === memberId)?.data;
+    if (onLeave || !h?.enabled || !h.days.includes(weekday)) return null;
+    const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) - 480;
+    return [Math.max(0, minute(h.start)), Math.min(660, minute(h.end))];
+  };
   const week = addDays(day, -((new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7));
   const patientName = (id: string | null) => {
     const p = patients.data?.find((p) => p.id === id);
@@ -384,6 +422,7 @@ export function Agenda() {
   const close = (savedDay?: string) => {
     if (savedDay) setDay(savedDay);
     setShow(false);
+    setSlotPick(null);
     setParams({});
   };
   async function change(status: PracticeRecord<'APPOINTMENT'>['data']['status']) {
@@ -399,9 +438,8 @@ export function Agenda() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">ORGANIZA CADA ATENCIÓN</span>
           <h1>Agenda</h1>
-          <p className="lead">Una vista clara del día, el equipo y cada paciente.</p>
+          <p className="lead">Citas por profesional y sillón.</p>
         </div>
         {can(me, 'schedule:write') && (
           <Button onClick={() => setShow(true)}>
@@ -446,20 +484,35 @@ export function Agenda() {
             </details>
           </div>
           <div className="row center">
-            <select
-              aria-label="Filtrar profesional"
-              value={doctor}
-              onChange={(e) => setDoctor(e.target.value)}
-            >
-              <option value="all">Todos los profesionales</option>
-              {resources.data?.doctors.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.user.fullName}
-                </option>
-              ))}
-            </select>
+            {self ? (
+              <span className="badge">Mi agenda · {me?.user.fullName}</span>
+            ) : (
+              <select
+                aria-label="Filtrar profesional"
+                value={doctor}
+                onChange={(e) => setDoctor(e.target.value)}
+              >
+                <option value="all">Todos los profesionales</option>
+                {resources.data?.doctors.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.user.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
+            {statusFilter && (
+              <button
+                type="button"
+                className="chip"
+                aria-pressed="true"
+                onClick={() => setParams({})}
+              >
+                {STATUS[statusFilter] ?? statusFilter} <Icon name="close" size={14} />
+              </button>
+            )}
             <Button
               variant="secondary"
+              disabled={!!statusFilter}
               onClick={() => setView(view === 'calendar' ? 'list' : 'calendar')}
             >
               {view === 'calendar' ? 'Ver lista' : 'Ver calendario'}
@@ -493,7 +546,7 @@ export function Agenda() {
         <Feedback error={appointments.error ?? resources.error ?? patients.error} />
         {appointments.isLoading ? (
           <Skeleton label="Cargando agenda" />
-        ) : !rows.length && !appointments.error ? (
+        ) : !rows.length && !appointments.error && (view === 'list' || !doctors.length) ? (
           <Empty
             title="Aún no hay citas en esta fecha"
             text="Cambia la fecha o agenda una atención."
@@ -534,44 +587,71 @@ export function Agenda() {
                   </div>
                 ))}
               </div>
-              {doctors.map((d, i) => (
-                <div className="schedule-lane" key={d.id}>
-                  {rows
-                    .filter((a) => a.memberId === d.id)
-                    .map((a) => {
-                      const time = timeLabel(a.data.startsAt, zone(a.data.chairId))
-                        .split(':')
-                        .map(Number);
-                      const top = ((time[0] ?? 0) - 8) * 90 + (time[1] ?? 0) * 1.5;
-                      if (top < 0 || top >= 990) return null;
-                      return (
-                        <button
-                          className={`schedule-event ${i % 2 ? 'purple' : ''} ${a.data.status === 'CANCELLED' ? 'cancelled' : ''}`}
-                          data-compact={a.data.minutes < 30 ? 'true' : undefined}
-                          aria-label={
-                            patientName(a.patientId) +
-                            ' · ' +
-                            timeLabel(a.data.startsAt, zone(a.data.chairId)) +
-                            ' · ' +
-                            a.data.reason
-                          }
-                          style={{ top, height: Math.min(a.data.minutes * 1.5 - 3, 990 - top) }}
-                          key={a.id}
-                          onClick={() => {
-                            save.reset();
-                            setSelected(a);
-                          }}
-                        >
-                          <strong>{patientName(a.patientId)}</strong>
-                          <small>
-                            {timeLabel(a.data.startsAt, zone(a.data.chairId))} · {a.data.reason}
-                          </small>
-                          {a.data.minutes >= 45 && <small>{STATUS[a.data.status]}</small>}
-                        </button>
-                      );
-                    })}
-                </div>
-              ))}
+              {doctors.map((d) => {
+                const range = workRange(d.id);
+                const writable = can(me, 'schedule:write') && (!self || d.id === me?.membershipId);
+                return (
+                  <div
+                    className="schedule-lane"
+                    key={d.id}
+                    data-off={range ? undefined : 'true'}
+                    onClick={(event) => {
+                      if (!writable || event.target !== event.currentTarget) return;
+                      const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+                      const minute = Math.floor(y / 1.5 / 15) * 15;
+                      setSlotPick({
+                        doctor: d.id,
+                        time:
+                          String(8 + Math.floor(minute / 60)).padStart(2, '0') +
+                          ':' +
+                          String(minute % 60).padStart(2, '0'),
+                      });
+                    }}
+                  >
+                    {range && (
+                      <span
+                        className="work-hours"
+                        aria-hidden="true"
+                        style={{ top: range[0] * 1.5, height: (range[1] - range[0]) * 1.5 }}
+                      />
+                    )}
+                    {rows
+                      .filter((a) => a.memberId === d.id)
+                      .map((a) => {
+                        const time = timeLabel(a.data.startsAt, zone(a.data.chairId))
+                          .split(':')
+                          .map(Number);
+                        const top = ((time[0] ?? 0) - 8) * 90 + (time[1] ?? 0) * 1.5;
+                        if (top < 0 || top >= 990) return null;
+                        return (
+                          <button
+                            className={`schedule-event status-${a.data.status.toLowerCase()}`}
+                            data-compact={a.data.minutes < 30 ? 'true' : undefined}
+                            aria-label={
+                              patientName(a.patientId) +
+                              ' · ' +
+                              timeLabel(a.data.startsAt, zone(a.data.chairId)) +
+                              ' · ' +
+                              a.data.reason
+                            }
+                            style={{ top, height: Math.min(a.data.minutes * 1.5 - 3, 990 - top) }}
+                            key={a.id}
+                            onClick={() => {
+                              save.reset();
+                              setSelected(a);
+                            }}
+                          >
+                            <strong>{patientName(a.patientId)}</strong>
+                            <small>
+                              {timeLabel(a.data.startsAt, zone(a.data.chairId))} · {a.data.reason}
+                            </small>
+                            {a.data.minutes >= 45 && <small>{STATUS[a.data.status]}</small>}
+                          </button>
+                        );
+                      })}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -610,21 +690,43 @@ export function Agenda() {
             )}
           </div>
         )}
-        <div style={{ padding: '15px 24px' }} className="muted tiny">
-          {rows.length} citas · Vista de 08:00 a 19:00. Las citas fuera de ese horario se muestran
-          en la lista.
+        <div className="agenda-legend muted tiny">
+          <span>
+            <i className="legend-free" /> Horario de atención
+          </span>
+          <span>
+            <i className="legend-off" /> Fuera de horario o vacaciones
+          </span>
+          <span>
+            <i className="legend-scheduled" /> Por confirmar
+          </span>
+          <span>
+            <i className="legend-confirmed" /> Confirmada
+          </span>
+          <span>
+            <i className="legend-checked_in" /> En clínica
+          </span>
+          <span>
+            <i className="legend-completed" /> Completada
+          </span>
+          {view === 'calendar' && can(me, 'schedule:write') && (
+            <span>Toca un espacio libre para agendar.</span>
+          )}
         </div>
       </div>
-      <p className="note warning">
-        <Icon name="info" size={16} /> Comparte el enlace privado desde una cita futura para que el
-        paciente confirme o elija otro horario.{' '}
-        <Link to="/contacto">Configurar disponibilidad online</Link>
-      </p>
       {show && (
         <AppointmentForm
           patientId={params.get('paciente') ?? ''}
           recallId={params.get('control') ?? undefined}
           initialDay={day}
+          onClose={close}
+        />
+      )}
+      {slotPick && (
+        <AppointmentForm
+          initialDay={day}
+          initialDoctor={slotPick.doctor}
+          initialTime={slotPick.time}
           onClose={close}
         />
       )}

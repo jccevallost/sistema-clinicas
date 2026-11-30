@@ -392,7 +392,7 @@ function Workspace({
       <header className="page-head">
         <div>
           <h1>Consulta rápida</h1>
-          <p className="lead">Paciente, evolución, presupuesto y próxima cita en una sola vista.</p>
+          <p className="lead">Paciente, nota, presupuesto y próxima cita.</p>
         </div>
         {!current && (
           <span className={'badge ' + (online ? 'ok' : 'accent')}>

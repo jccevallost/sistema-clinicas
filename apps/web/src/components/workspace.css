@@ -366,19 +366,7 @@
 .dental-shell .workspace-footer {
   color: var(--muted);
 }
-.dental-shell .welcome-banner {
-  background: linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--clinic-accent, #176b62) 42%, #0a2031),
-    #102b3f 84%
-  );
-}
-.dental-shell .welcome-banner h2 {
-  color: #f4fbff;
-}
-.dental-shell .welcome-banner p {
-  color: #c2d9e2;
-}
+
 .dental-shell .stat-icon {
   background: var(--accent-soft);
   color: var(--accent);
@@ -488,7 +476,20 @@
   margin-bottom: var(--space-4);
 }
 .dental-shell .schedule-lane {
-  background: repeating-linear-gradient(to bottom, transparent 0 89px, var(--border) 89px 90px);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 89px,
+    var(--border) 89px 90px
+  );
+}
+.dental-shell .schedule-lane[data-off='true'] {
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 89px, var(--border) 89px 90px),
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 8px,
+      color-mix(in srgb, var(--border), transparent 40%) 8px 9px
+    );
 }
 .dental-shell .schedule-event {
   min-height: 18px;

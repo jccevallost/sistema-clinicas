@@ -2,8 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { Feedback, useRecords } from './PracticeUI';
 import { fmtDate } from '../session';
+import { Icon, type IconName } from './Icon';
 import type { PatientSnapshot } from '../quick/vault';
-export function PatientBrief({ id }: { id: string }) {
+
+/** Clinical summary as cards; each card opens the tab that holds its detail. */
+export function PatientBrief({ id, onOpen }: { id: string; onOpen: (tab: string) => void }) {
   const dental = useRecords('DENTAL', id),
     endo = useRecords('ENDO', id),
     inter = useRecords('REFERRAL', id);
@@ -11,40 +14,63 @@ export function PatientBrief({ id }: { id: string }) {
     queryKey: ['quick-patient', id],
     queryFn: () => api<PatientSnapshot>('/quick-consult/patients/' + id),
   });
+  const planned = (dental.data ?? []).filter((r) => r.data.state === 'PLANNED');
+  const teeth = [...new Set(planned.map((r) => r.data.tooth))];
   const last = notes.data?.notes[0],
     active = inter.data?.filter((r) => ['REQUESTED', 'ACCEPTED'].includes(r.data.status)) ?? [];
+  const cards: { tab: string; icon: IconName; title: string; value: string; detail: string }[] = [
+    {
+      tab: 'odontograma',
+      icon: 'tooth',
+      title: 'Por tratar',
+      value: dental.isLoading ? '…' : String(teeth.length),
+      detail: teeth.length ? 'Piezas ' + teeth.join(', ') : 'Sin marcas planificadas',
+    },
+    {
+      tab: 'endodograma',
+      icon: 'layers',
+      title: 'Endodoncia',
+      value: endo.data?.[0] ? 'Pieza ' + endo.data[0].data.tooth : '—',
+      detail: endo.data?.[0]?.data.diagnosis ?? 'Sin registro',
+    },
+    {
+      tab: 'interconsultas',
+      icon: 'referral',
+      title: 'Interconsultas',
+      value: String(active.length),
+      detail: active.map((r) => r.data.specialty).join(', ') || 'Ninguna abierta',
+    },
+    {
+      tab: 'historia',
+      icon: 'history',
+      title: 'Última evolución',
+      value: last ? fmtDate(last.data.capturedAt) : '—',
+      detail: last?.data.text ?? 'Sin evolución registrada',
+    },
+  ];
   return (
-    <section className="card">
-      <h2>Antes de atender</h2>
+    <>
       <Feedback error={dental.error ?? endo.error ?? inter.error ?? notes.error} />
-      <dl className="kv">
-        <dt>Tratamientos planificados</dt>
-        <dd>
-          {dental.isLoading
-            ? 'Cargando…'
-            : (dental.data ?? [])
-                .filter((r) => r.data.state === 'PLANNED')
-                .map((r) => 'Pieza ' + r.data.tooth + ' · ' + r.data.surface)
-                .join(', ') || 'Sin marcas planificadas'}
-        </dd>
-        <dt>Última revisión de endodoncia</dt>
-        <dd>
-          {endo.data?.[0]
-            ? 'Pieza ' + endo.data[0].data.tooth + ' · ' + endo.data[0].data.diagnosis
-            : 'Sin registro'}
-        </dd>
-        <dt>Interconsultas abiertas</dt>
-        <dd>
-          {active.map((r) => r.data.specialty + ' · ' + r.data.reason).join(' / ') ||
-            'Sin interconsultas abiertas'}
-        </dd>
-        <dt>Última evolución</dt>
-        <dd>
-          {last
-            ? fmtDate(last.data.capturedAt) + ' · ' + last.data.text
-            : 'Sin evolución registrada'}
-        </dd>
-      </dl>
-    </section>
+      <div className="brief-grid">
+        {cards.map((card) => (
+          <button
+            type="button"
+            className="card brief-card"
+            key={card.tab}
+            onClick={() => onOpen(card.tab)}
+          >
+            <span className="stat-icon">
+              <Icon name={card.icon} />
+            </span>
+            <span className="stat-label">{card.title}</span>
+            <strong>{card.value}</strong>
+            <small>{card.detail}</small>
+            <span className="brief-go">
+              <Icon name="chevron" size={14} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

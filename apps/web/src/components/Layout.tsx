@@ -136,7 +136,7 @@ export function Layout() {
     <div className="sidebar-links">
       {prioritize(data, menu, navItems).map((group) => (
         <div className="sidebar-group" key={group.name}>
-          {group.name && group.items.length > 1 && <p className="nav-group">{group.name}</p>}
+          {group.name && <p className="nav-group">{group.name}</p>}
           {group.items.map((item) => (
             <Link
               to={item.to}
@@ -374,7 +374,9 @@ export function Layout() {
               {isQuick ? (
                 <p className="alert">La consulta rápida no está disponible con esta cuenta.</p>
               ) : (
-                <Outlet />
+                <div className="page-enter" key={location.pathname}>
+                  <Outlet />
+                </div>
               )}
             </Suspense>
           )}

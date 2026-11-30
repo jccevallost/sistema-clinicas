@@ -100,7 +100,6 @@ export function PatientDetail() {
             {d.lastName[0]}
           </span>
           <div>
-            <span className="eyebrow">HISTORIA DEL PACIENTE</span>
             <h1>
               {d.firstName} {d.lastName}
             </h1>
@@ -170,13 +169,22 @@ export function PatientDetail() {
           )}
         </div>
       </div>
-      {clinical && alerts.data?.some((a) => a.active && a.severity === 'HIGH') && (
-        <div className="alert">
-          <Icon name="alert" size={17} /> <strong>Revisar antes de la atención:</strong>{' '}
+      {clinical && !!alerts.data?.some((a) => a.active) && (
+        <div className="alert-chips" aria-label="Alertas clínicas">
+          <Icon name="alert" size={17} />
           {alerts.data
-            .filter((a) => a.active && a.severity === 'HIGH')
-            .map((a) => a.description)
-            .join(' · ')}
+            .filter((a) => a.active)
+            .map((a) => (
+              <button
+                type="button"
+                key={a.id}
+                className={`badge ${a.severity === 'HIGH' ? 'bad' : 'warning'}`}
+                title={a.description}
+                onClick={() => setTab('resumen')}
+              >
+                {TYPE_LABEL[a.type]} · {a.description}
+              </button>
+            ))}
         </div>
       )}
       <div className="tabs">
@@ -201,40 +209,64 @@ export function PatientDetail() {
       </div>
       {tab === 'resumen' && (
         <>
-          {clinical && <PatientBrief id={id} />}
+          {clinical && <PatientBrief id={id} onOpen={setTab} />}
 
           <section className="card">
-            <h2>Datos generales</h2>
-            <dl className="kv">
-              <dt>Teléfono</dt>
-              <dd>{d.phoneE164 ?? '—'}</dd>
-              <dt>Correo</dt>
-              <dd>{d.email ?? '—'}</dd>
-              <dt>Nacimiento</dt>
-              <dd>{d.birthDate ? d.birthDate.slice(0, 10) : '—'}</dd>
-              <dt>WhatsApp</dt>
-              <dd>{d.whatsappOptIn ? 'Aceptó' : 'No'}</dd>
-              <dt>Dirección</dt>
-              <dd>{d.address || 'Sin registrar'}</dd>
-              <dt>Ocupación</dt>
-              <dd>{d.occupation || 'Sin registrar'}</dd>
-              <dt>Emergencia</dt>
-              <dd>
-                {d.emergencyContact
-                  ? `${d.emergencyContact.name} · ${d.emergencyContact.relationship} · ${d.emergencyContact.phone}`
-                  : 'Sin registrar'}
-              </dd>
-              <dt>Representante</dt>
-              <dd>{d.guardian ? `${d.guardian.name} · ${d.guardian.phone}` : 'No registrado'}</dd>
-              <dt>Seguro / convenio</dt>
-              <dd>
-                {d.insurance ? `${d.insurance.provider} · ${d.insurance.policy}` : 'Sin registrar'}
-              </dd>
-              <dt>Origen</dt>
-              <dd>{d.referralSource || 'Sin registrar'}</dd>
-              <dt>Marketing</dt>
-              <dd>{d.marketingOptIn ? 'Aceptó' : 'No'}</dd>
-            </dl>
+            <h2>Contacto</h2>
+            <div className="contact-row">
+              {d.phoneE164 ? (
+                <a className="btn secondary" href={'tel:' + d.phoneE164}>
+                  <Icon name="phone" size={16} /> {d.phoneE164}
+                </a>
+              ) : (
+                <span className="muted">Sin teléfono</span>
+              )}
+              {d.phoneE164 && d.whatsappOptIn && (
+                <a
+                  className="btn secondary"
+                  href={'https://wa.me/' + d.phoneE164.replace('+', '')}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Icon name="chat" size={16} /> WhatsApp
+                </a>
+              )}
+              {d.email && (
+                <a className="btn secondary" href={'mailto:' + d.email}>
+                  <Icon name="mail" size={16} /> {d.email}
+                </a>
+              )}
+              {d.birthDate && <span className="badge">Nació el {fmtDate(d.birthDate)}</span>}
+            </div>
+            <details className="more-data">
+              <summary>Más datos del paciente</summary>
+              <dl className="kv">
+                <dt>Dirección</dt>
+                <dd>{d.address || 'Sin registrar'}</dd>
+                <dt>Ocupación</dt>
+                <dd>{d.occupation || 'Sin registrar'}</dd>
+                <dt>Emergencia</dt>
+                <dd>
+                  {d.emergencyContact
+                    ? `${d.emergencyContact.name} · ${d.emergencyContact.relationship} · ${d.emergencyContact.phone}`
+                    : 'Sin registrar'}
+                </dd>
+                <dt>Representante</dt>
+                <dd>{d.guardian ? `${d.guardian.name} · ${d.guardian.phone}` : 'No registrado'}</dd>
+                <dt>Seguro / convenio</dt>
+                <dd>
+                  {d.insurance
+                    ? `${d.insurance.provider} · ${d.insurance.policy}`
+                    : 'Sin registrar'}
+                </dd>
+                <dt>Origen</dt>
+                <dd>{d.referralSource || 'Sin registrar'}</dd>
+                <dt>WhatsApp</dt>
+                <dd>{d.whatsappOptIn ? 'Aceptó' : 'No'}</dd>
+                <dt>Marketing</dt>
+                <dd>{d.marketingOptIn ? 'Aceptó' : 'No'}</dd>
+              </dl>
+            </details>
           </section>
           <section className="card">
             <h2>Alertas clínicas</h2>
@@ -246,11 +278,11 @@ export function PatientDetail() {
               </p>
             ) : (
               <>
-                <p className="note small">
-                  Cada vez que se abre esta sección, la lectura queda registrada en la auditoría
-                  (quién, cuándo, desde dónde).
+                <p className="muted small">
+                  <Icon name="shield" size={14} /> Cada vez que se abre esta sección, la lectura
+                  queda registrada en la auditoría.
                 </p>
-                <ul>
+                <ul className="plain-list">
                   {alerts.data?.map((a) => (
                     <li key={a.id} style={{ margin: '8px 0' }}>
                       <span className={`badge ${a.severity === 'HIGH' ? 'bad' : 'accent'}`}>
@@ -265,45 +297,50 @@ export function PatientDetail() {
                   {alerts.data?.length === 0 && <li className="muted">Sin alertas registradas.</li>}
                 </ul>
                 {can(me, 'clinical:write') && (
-                  <form
-                    className="row"
-                    aria-label="Nueva alerta"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const f = new FormData(e.currentTarget);
-                      add.mutate({
-                        type: f.get('type'),
-                        code: f.get('code') || undefined,
-                        description: f.get('description'),
-                        severity: f.get('severity'),
-                      });
-                      e.currentTarget.reset();
-                    }}
-                  >
-                    <Field label="Tipo">
-                      <select name="type">
-                        {ALERT_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {TYPE_LABEL[t]}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Descripción">
-                      <input name="description" required placeholder="Ej.: toma warfarina" />
-                    </Field>
-                    <Field label="Código">
-                      <input name="code" placeholder="ANTICOAGULANT" />
-                    </Field>
-                    <Field label="Severidad">
-                      <select name="severity" defaultValue="MEDIUM">
-                        <option value="LOW">Baja</option>
-                        <option value="MEDIUM">Media</option>
-                        <option value="HIGH">Alta</option>
-                      </select>
-                    </Field>
-                    <Button type="submit">Agregar alerta</Button>
-                  </form>
+                  <details className="more-data">
+                    <summary>
+                      <Icon name="plus" size={15} /> Nueva alerta
+                    </summary>
+                    <form
+                      className="row"
+                      aria-label="Nueva alerta"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const f = new FormData(e.currentTarget);
+                        add.mutate({
+                          type: f.get('type'),
+                          code: f.get('code') || undefined,
+                          description: f.get('description'),
+                          severity: f.get('severity'),
+                        });
+                        e.currentTarget.reset();
+                      }}
+                    >
+                      <Field label="Tipo">
+                        <select name="type">
+                          {ALERT_TYPES.map((t) => (
+                            <option key={t} value={t}>
+                              {TYPE_LABEL[t]}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Descripción">
+                        <input name="description" required placeholder="Ej.: toma warfarina" />
+                      </Field>
+                      <Field label="Código">
+                        <input name="code" placeholder="ANTICOAGULANT" />
+                      </Field>
+                      <Field label="Severidad">
+                        <select name="severity" defaultValue="MEDIUM">
+                          <option value="LOW">Baja</option>
+                          <option value="MEDIUM">Media</option>
+                          <option value="HIGH">Alta</option>
+                        </select>
+                      </Field>
+                      <Button type="submit">Agregar alerta</Button>
+                    </form>
+                  </details>
                 )}
               </>
             )}

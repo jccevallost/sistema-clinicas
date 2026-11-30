@@ -43,11 +43,13 @@ export function Assistant() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">NINGÚN SEGUIMIENTO EN EL OLVIDO</span>
           <h1>
             Asistente de la clínica <span className="badge accent">Beta</span>
           </h1>
-          <p className="lead">Pendientes claros, contexto y una próxima acción.</p>
+          <p className="lead">
+            Al completar una cita con control indicado se crea el seguimiento. Aquí ves quién
+            necesita volver.
+          </p>
         </div>
         {can(me, 'schedule:write') && (
           <Button onClick={() => setShow(true)}>
@@ -55,19 +57,6 @@ export function Assistant() {
             Programar control
           </Button>
         )}
-      </div>
-      <div className="card welcome-banner">
-        <div>
-          <span className="eyebrow">SEGUIMIENTO AUTOMÁTICO</span>
-          <h2>Cuidar también es volver a contactar.</h2>
-          <p>
-            Al completar una cita con control indicado, el sistema crea el seguimiento. Revisa aquí
-            qué pacientes necesitan una nueva atención.
-          </p>
-        </div>
-        <div className="welcome-graphic">
-          <Icon name="spark" size={63} />
-        </div>
       </div>
       <div className="grid">
         {[
@@ -95,7 +84,7 @@ export function Assistant() {
         Consulta el estado de los canales y las campañas en el{' '}
         <Link to="/contacto">Centro de contacto</Link>.
       </div>
-      <section className="card assistant-card">
+      <section className="card">
         <div className="card-header">
           <div>
             <h2>Resumen con IA</h2>

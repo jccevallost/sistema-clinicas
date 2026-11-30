@@ -95,9 +95,8 @@ export function Marketing() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">CAPTACIÓN Y CONVERSIÓN</span>
           <h1>Atribución de marketing</h1>
-          <p className="lead">De la campaña al chat, la cita y el tratamiento aceptado.</p>
+          <p className="lead">Inversión, chats, citas y tratamientos por campaña.</p>
         </div>
         <div className="contact-actions">
           <Button variant="secondary" onClick={() => open('cost')}>

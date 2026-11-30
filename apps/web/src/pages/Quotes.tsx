@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
 import {
   SERVICE_CATALOG,
+  linesFromFindings,
   quoteTotal,
   type PracticeData,
   type PracticeRecord,
@@ -82,9 +83,7 @@ export function Quotes({ patientId }: { patientId?: string }) {
       <div className="page-head">
         <div>
           <h1 style={patientId ? { fontSize: 24 } : undefined}>Presupuestos</h1>
-          <p className="lead">
-            Tratamientos por pieza, valores claros y documentos listos para entregar.
-          </p>
+          <p className="lead">Planes por pieza desde el odontograma, con PDF y Word.</p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={() => setCatalogOpen(true)}>
@@ -166,8 +165,15 @@ export function Quotes({ patientId }: { patientId?: string }) {
       ) : (
         <section className="card">
           <Empty
-            title="Un plan claro inspira confianza"
-            text="Selecciona servicios del catálogo y asigna la pieza cuando corresponda."
+            title="Aún no hay presupuestos"
+            text="Crea uno y trae las marcas por tratar del odontograma con sus precios."
+            action={
+              can(me, 'quote:write') ? (
+                <Button type="button" onClick={open}>
+                  <Icon name="plus" size={16} /> Nuevo presupuesto
+                </Button>
+              ) : undefined
+            }
           />
         </section>
       )}
@@ -185,7 +191,9 @@ export function Quotes({ patientId }: { patientId?: string }) {
               <tbody>
                 {SERVICE_CATALOG.map((service) => (
                   <tr key={service.code}>
-                    <th scope="row">{service.name}</th>
+                    <td>
+                      <strong>{service.name}</strong>
+                    </td>
                     <td>{money(service.cents)}</td>
                     <td>{service.tooth ? 'Requerida' : 'General'}</td>
                   </tr>
@@ -271,31 +279,26 @@ export function Quotes({ patientId }: { patientId?: string }) {
                   className="text-button"
                   type="button"
                   disabled={!dental.data?.some((m) => m.data.state === 'PLANNED')}
-                  onClick={() => {
-                    const teeth = new Set(
-                      (dental.data ?? [])
-                        .filter((mark) => mark.data.state === 'PLANNED')
-                        .map((mark) => mark.data.tooth),
-                    );
+                  onClick={() =>
                     setLines((current) => {
                       const retained = current.filter((line) => line.description || line.tooth);
-                      const missing = [...teeth].filter(
-                        (tooth) => !retained.some((line) => line.tooth === tooth),
+                      const found = linesFromFindings(
+                        (dental.data ?? [])
+                          .filter((mark) => mark.data.state === 'PLANNED')
+                          .map((mark) => mark.data),
+                      ).filter(
+                        (line) =>
+                          !retained.some(
+                            (kept) =>
+                              kept.tooth === line.tooth && kept.description === line.description,
+                          ),
                       );
-                      return [
-                        ...retained,
-                        ...missing.map((tooth) => ({
-                          description: '',
-                          tooth,
-                          quantity: 1,
-                          unitCents: 0,
-                        })),
-                      ].slice(0, 100);
-                    });
-                  }}
+                      return [...retained, ...found].slice(0, 100);
+                    })
+                  }
                 >
                   <Icon name="tooth" size={16} />
-                  Importar marcas por tratar
+                  Traer del odontograma con precios
                 </button>
               </div>
             )}

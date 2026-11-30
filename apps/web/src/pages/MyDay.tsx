@@ -56,13 +56,19 @@ export function MyDay() {
     const p = patients.data?.find((p) => p.id === id);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
+  const inClinic = rows.filter((a) => ['CHECKED_IN', 'IN_CHAIR'].includes(a.data.status)).length;
+  const next = rows.find(
+    (a) =>
+      !['COMPLETED', 'NO_SHOW'].includes(a.data.status) &&
+      Date.parse(a.data.startsAt) >= Date.now() - 30 * 60000,
+  );
   const first = me.user.fullName.replace(/^(Dra?\.)\s*/, '').split(' ')[0];
   return (
     <div className="stack">
       <div className="page-head">
         <div>
           <h1>Mi día</h1>
-          <p className="lead">Agenda, controles y seguimiento en la sucursal activa.</p>
+          <p className="lead">Lo que pasa hoy en la sucursal activa.</p>
         </div>
         <div className="page-actions">
           {can(me, 'clinical:write') && (
@@ -71,10 +77,6 @@ export function MyDay() {
               Abrir consulta rápida
             </Link>
           )}
-          <span className="btn secondary">
-            <Icon name="calendar" size={17} />
-            {dateLabel(today)}
-          </span>
           {can(me, 'schedule:write') && (
             <Link className="btn" to="/agenda?nuevo=1">
               <Icon name="plus" size={17} />
@@ -89,17 +91,35 @@ export function MyDay() {
           <Link to="/contacto?view=inbox">Revisar bandeja</Link>
         </div>
       )}
-      <section className="card welcome-banner">
+      <section className="card now-strip" aria-label="Ahora">
         <div>
           <h2>Hola, {first}</h2>
-          <p>
-            {rows.length
-              ? `Tienes ${rows.length} atenciones en agenda y ${pending.length} controles por coordinar.`
-              : 'Revisa la agenda para preparar las próximas atenciones.'}
-          </p>
+          {next ? (
+            <p>
+              Siguiente:{' '}
+              <strong>{timeLabel(next.data.startsAt, chairZone(next.data.chairId))}</strong>{' '}
+              <Link to={`/pacientes/${next.patientId}`}>{name(next.patientId)}</Link> ·{' '}
+              {next.data.reason}
+            </p>
+          ) : (
+            <p>
+              {rows.length ? 'Ya no quedan citas por atender hoy.' : 'Hoy no hay citas agendadas.'}
+            </p>
+          )}
         </div>
-        <div className="welcome-graphic">
-          <Icon name="tooth" size={68} />
+        <div className="now-counters">
+          <Link to="/agenda?estado=CHECKED_IN">
+            <strong>{inClinic}</strong>
+            <small>En clínica</small>
+          </Link>
+          <Link to="/agenda?estado=SCHEDULED">
+            <strong>{rows.filter((a) => a.data.status === 'SCHEDULED').length}</strong>
+            <small>Por confirmar</small>
+          </Link>
+          <Link to="/agenda?estado=COMPLETED">
+            <strong>{completed}</strong>
+            <small>Completadas</small>
+          </Link>
         </div>
       </section>
       <div className="grid">
@@ -120,7 +140,7 @@ export function MyDay() {
             value: patients.data?.length ?? 0,
             icon: 'users' as const,
             color: 'blue',
-            sub: 'Hasta 50 en esta vista',
+            sub: 'Abrir directorio',
           },
           {
             label: 'Controles por agendar',
@@ -140,9 +160,7 @@ export function MyDay() {
                 .length ?? 0,
             icon: 'referral' as const,
             color: 'purple',
-            sub: can(me, 'patient:read_clinical')
-              ? 'En seguimiento con el equipo'
-              : 'Acceso según tu rol',
+            sub: 'En seguimiento',
           },
         ]
           .filter((metric) => metric.visible)
@@ -162,7 +180,7 @@ export function MyDay() {
                     s.value
                   )
                 }
-                period={dateLabel(today)}
+                period=""
                 variation={s.sub}
                 icon={<Icon name={s.icon} />}
               />
@@ -177,7 +195,6 @@ export function MyDay() {
               <h2>
                 La agenda de hoy <span className="badge">{rows.length} citas</span>
               </h2>
-              <p>Próximas atenciones y estado de cada visita.</p>
             </div>
             {can(me, 'schedule:read') && (
               <Link className="text-button" to="/agenda">
@@ -220,31 +237,14 @@ export function MyDay() {
               text="Las citas de hoy aparecerán aquí con su profesional y estado de confirmación."
             />
           )}
-          <div className="day-summary">
-            <div>
-              <strong>
-                {rows.filter((a) => ['CHECKED_IN', 'IN_CHAIR'].includes(a.data.status)).length}
-              </strong>
-              <small>En clínica</small>
-            </div>
-            <div>
-              <strong>{completed}</strong>
-              <small>Atenciones completadas</small>
-            </div>
-            <div>
-              <strong>{rows.filter((a) => a.data.status === 'SCHEDULED').length}</strong>
-              <small>Por confirmar</small>
-            </div>
-          </div>
         </section>
         <div className="stack">
-          <section className="card assistant-card">
+          <section className="card">
             <div className="card-header">
               <div className="row center">
                 <Icon name="spark" />
                 <h2>Tu asistente</h2>
               </div>
-              <span className="assistant-status">Seguimiento</span>
             </div>
             <p className="small muted">Estos pacientes necesitan una próxima atención.</p>
             {pending.slice(0, 3).map((r) => (
@@ -275,24 +275,12 @@ export function MyDay() {
               </Link>
             )}
           </section>
-          <section className="card">
-            <div className="card-header">
-              <h2>Ten presente</h2>
-              <Icon name="bell" size={19} />
-            </div>
-            <div className="task-item">
-              <span className="task-symbol warning">
-                <Icon name="info" size={17} />
-              </span>
-              <div>
-                <h3>Confirmación de citas</h3>
-                <p>
-                  WhatsApp aún no está conectado. Contacta al paciente y confirma su cita desde la
-                  agenda.
-                </p>
+          {audit.data && (
+            <section className="card">
+              <div className="card-header">
+                <h2>Ten presente</h2>
+                <Icon name="bell" size={19} />
               </div>
-            </div>
-            {audit.data && (
               <div className="task-item">
                 <span className="task-symbol">
                   <Icon name="shield" size={17} />
@@ -309,8 +297,8 @@ export function MyDay() {
                   </Link>
                 </div>
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
       </div>
     </div>

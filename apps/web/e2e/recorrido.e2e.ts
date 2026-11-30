@@ -95,6 +95,7 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
 
   await test.step('7. Ficha: alerta clínica (anticoagulante); cada lectura queda auditada', async () => {
     await page.getByRole('link', { name: 'Andrade Ruiz, Camila' }).click();
+    await page.getByText('Nueva alerta', { exact: true }).click();
     await page.getByLabel('Tipo').selectOption('MEDICATION');
     await page.getByLabel('Descripción').fill('Toma warfarina (anticoagulante)');
     await page.getByLabel('Código').fill('ANTICOAGULANT');
@@ -108,6 +109,7 @@ test('recorrido completo del sistema (Fase 0)', async ({ page }) => {
   await test.step('8. Equipo: roles, 2FA y alta de una persona (usuarios ilimitados)', async () => {
     await nav(page, 'Usuarios y roles').click();
     await expect(page.getByText('Rosa Recepción')).toBeVisible();
+    await page.getByRole('button', { name: 'Agregar persona' }).click();
     const form = page.getByRole('form', { name: 'Agregar persona' });
     await form.getByLabel('Nombre completo').fill('Dra. Lucía Endodoncia');
     await form.getByLabel('Correo').fill(`endo-${fx.tag}@visual.test`);

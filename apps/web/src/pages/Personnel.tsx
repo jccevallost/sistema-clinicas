@@ -44,7 +44,6 @@ export function Personnel() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">EL EQUIPO DETRÁS DE CADA SONRISA</span>
           <h1>Doctores y personal</h1>
           <p className="lead">Perfil profesional, condiciones económicas y vacaciones.</p>
         </div>
@@ -399,7 +398,6 @@ export function Payroll() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">VALORES CLAROS PARA TU EQUIPO</span>
           <h1>Nómina y roles de pago</h1>
           <p className="lead">Borradores por período, comisiones y aprobación administrativa.</p>
         </div>

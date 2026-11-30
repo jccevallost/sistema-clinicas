@@ -93,7 +93,12 @@ export const groups: { name: string; items: Item[] }[] = [
         icon: 'layers',
         permission: 'traceability:write',
       },
-      { to: '/herramientas', label: 'Escáner y validadores', icon: 'scanner' },
+      {
+        to: '/herramientas',
+        label: 'Escáner y validadores',
+        icon: 'scanner',
+        permission: 'traceability:write',
+      },
     ],
   },
   {

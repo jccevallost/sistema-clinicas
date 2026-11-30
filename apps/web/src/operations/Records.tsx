@@ -317,8 +317,10 @@ export function Inventory() {
                     <td>{site(b.siteId)}</td>
                     <td>{b.units}</td>
                     <td>
-                      <span className={'badge ' + (b.units ? 'ok' : 'bad')}>
-                        {b.units ? 'En existencia' : 'Agotado'}
+                      <span
+                        className={'badge ' + (!b.units ? 'bad' : b.units <= 2 ? 'warning' : 'ok')}
+                      >
+                        {!b.units ? 'Agotado' : b.units <= 2 ? 'Por reponer' : 'En existencia'}
                       </span>
                     </td>
                   </tr>

@@ -17,9 +17,9 @@ const colors = {
   RESTORATION: '#628dbc',
   MISSING: '#b6bfca',
   CROWN: '#b69657',
-  EXTRACTION: '#c95b67',
+  EXTRACTION: '#8f2d3c',
   SEALANT: '#72a896',
-  FRACTURE: '#c95b67',
+  FRACTURE: '#d9822b',
   IMPLANT: '#8b79ba',
 };
 function ToothDrawing({
@@ -120,6 +120,8 @@ export function DentalChart({ patientId }: { patientId: string }) {
   const [child, setChild] = useState(false);
   const [selected, setSelected] = useState(16);
   const [surface, setSurface] = useState<PracticeData['DENTAL']['surface']>('O');
+  const [condition, setCondition] = useState<PracticeData['DENTAL']['condition']>('CARIES');
+  const [state, setState] = useState<PracticeData['DENTAL']['state']>('PLANNED');
   const marks = useRecords('DENTAL', patientId);
   const save = useSave('DENTAL');
   const write = can(me, 'clinical:write');
@@ -187,20 +189,17 @@ export function DentalChart({ patientId }: { patientId: string }) {
               <div className="tooth-map-title">MAXILAR INFERIOR</div>
             </div>
             <div className="chart-legend">
-              {Object.entries(colors)
-                .slice(0, 6)
-                .map(([key, color]) => (
-                  <span key={key}>
-                    <i className="legend-swatch" style={{ background: color }} />
-                    {DENTAL_CONDITIONS[key as keyof typeof colors]}
-                  </span>
-                ))}
+              {Object.entries(colors).map(([key, color]) => (
+                <span key={key}>
+                  <i className="legend-swatch" style={{ background: color }} />
+                  {DENTAL_CONDITIONS[key as keyof typeof colors]}
+                </span>
+              ))}
             </div>
           </div>
           <aside className="chart-side">
-            <span className="eyebrow">PIEZA SELECCIONADA</span>
             <h2 style={{ fontSize: 30 }}>Pieza {selected}</h2>
-            <p className="muted tiny">Selecciona una superficie y registra el hallazgo.</p>
+            <p className="muted tiny">1. Superficie · 2. Hallazgo · 3. Estado</p>
             <div className="surface-selector">
               {['', 'V', '', 'M', 'O', 'D', '', 'L', ''].map((s, i) =>
                 s ? (
@@ -228,41 +227,70 @@ export function DentalChart({ patientId }: { patientId: string }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  save.mutate({
-                    patientId,
-                    data: {
-                      tooth: selected,
-                      surface,
-                      condition: String(f.get('condition')) as PracticeData['DENTAL']['condition'],
-                      state: String(f.get('state')) as PracticeData['DENTAL']['state'],
-                      notes: String(f.get('notes')),
+                  const form = e.currentTarget;
+                  save.mutate(
+                    {
+                      patientId,
+                      data: {
+                        tooth: selected,
+                        surface,
+                        condition,
+                        state,
+                        notes: String(new FormData(form).get('notes')),
+                      },
                     },
-                  });
+                    { onSuccess: () => form.reset() },
+                  );
                 }}
               >
-                <Field label="Hallazgo / procedimiento">
-                  <select name="condition">
-                    {Object.entries(DENTAL_CONDITIONS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
+                <div className="field">
+                  <span>Hallazgo</span>
+                  <div className="condition-palette" role="group" aria-label="Hallazgo">
+                    {Object.entries(DENTAL_CONDITIONS).map(([key, label]) => (
+                      <button
+                        type="button"
+                        key={key}
+                        aria-pressed={condition === key}
+                        onClick={() => setCondition(key as typeof condition)}
+                      >
+                        <i
+                          className="legend-swatch"
+                          style={{ background: colors[key as keyof typeof colors] }}
+                        />
+                        {label}
+                      </button>
                     ))}
-                  </select>
-                </Field>
-                <Field label="Estado clínico">
-                  <select name="state">
-                    <option value="EXISTING">Existente</option>
-                    <option value="PLANNED">Por tratar</option>
-                    <option value="COMPLETED">Realizado</option>
-                  </select>
-                </Field>
+                  </div>
+                </div>
+                <div className="field">
+                  <span>Estado</span>
+                  <div className="chip-row" role="group" aria-label="Estado clínico">
+                    {(
+                      [
+                        ['PLANNED', 'Por tratar'],
+                        ['COMPLETED', 'Realizado'],
+                        ['EXISTING', 'Existente'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        type="button"
+                        key={key}
+                        className="chip"
+                        aria-pressed={state === key}
+                        onClick={() => setState(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <Field label="Observación">
                   <textarea name="notes" placeholder="Detalle del hallazgo" maxLength={1000} />
                 </Field>
-                <Button disabled={save.isPending} style={{ width: '100%' }}>
+                <Button busy={save.isPending} style={{ width: '100%' }}>
                   <Icon name="plus" size={16} />
-                  Registrar marca
+                  Registrar {DENTAL_CONDITIONS[condition].toLowerCase()} ·{' '}
+                  {surface === 'TOTAL' ? 'pieza completa' : surface}
                 </Button>
               </form>
             )}
@@ -276,7 +304,9 @@ export function DentalChart({ patientId }: { patientId: string }) {
       <section className="card">
         <div className="card-header">
           <h2>Registro de la pieza {selected}</h2>
-          <span className="badge">{toothMarks.length} hallazgos</span>
+          <span className="badge">
+            {toothMarks.length} {toothMarks.length === 1 ? 'hallazgo' : 'hallazgos'}
+          </span>
         </div>
         {toothMarks.map((m) => (
           <div className="appointment-row" key={m.id}>

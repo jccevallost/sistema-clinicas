@@ -42,10 +42,16 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.goto(`/pacientes/${patient.id}`);
   await page.getByRole('button', { name: 'Odontograma', exact: true }).click();
   await page.getByRole('button', { name: 'Pieza 16', exact: true }).click();
-  await page.getByLabel('Hallazgo / procedimiento').selectOption('CARIES');
-  await page.getByLabel('Estado clínico').selectOption('PLANNED');
+  await page
+    .getByRole('group', { name: 'Hallazgo' })
+    .getByRole('button', { name: 'Caries' })
+    .click();
+  await page
+    .getByRole('group', { name: 'Estado clínico' })
+    .getByRole('button', { name: 'Por tratar' })
+    .click();
   await page.getByLabel('Observación', { exact: true }).fill('Hallazgo por superficie oclusal');
-  await page.getByRole('button', { name: 'Registrar marca' }).click();
+  await page.getByRole('button', { name: /^Registrar caries/ }).click();
   await expect(page.getByRole('status')).toContainText('Marca guardada');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(out, 'odontograma.png'), fullPage: true });
@@ -129,8 +135,10 @@ test('recorrido clínico: gráficos, documentos, controles, interconsultas y per
   await page.getByRole('button', { name: 'Presupuestos', exact: true }).click();
   await page.getByRole('button', { name: 'Nuevo presupuesto' }).click();
   let dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Importar marcas por tratar' }).click();
-  await dialog.getByRole('combobox', { name: 'Tratamiento', exact: true }).selectOption('RES-S');
+  await dialog.getByRole('button', { name: 'Traer del odontograma con precios' }).click();
+  await expect(dialog.getByRole('combobox', { name: 'Tratamiento', exact: true })).toHaveValue(
+    'RES-S',
+  );
   await expect(dialog.getByRole('combobox', { name: 'Pieza FDI' })).toHaveValue('16');
   await dialog.getByRole('button', { name: 'Agregar tratamiento' }).click();
   await dialog

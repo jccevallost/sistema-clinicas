@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field } from '@dental/ui';
 import { api } from '../api';
 import { Feedback, Modal } from './PracticeUI';
+import { Icon } from './Icon';
 export type Branch = {
   id: string;
   name: string;
@@ -57,32 +58,61 @@ export function SiteSettings({ sites }: { sites: Branch[] }) {
   });
   return (
     <section className="card">
-      <h2>Sucursales</h2>
-      <ul>
-        {sites.map((s) => (
-          <li key={s.id}>
-            <strong>{s.name}</strong> · {s.timezone}{' '}
-            <button
-              className="text-button"
-              onClick={() => {
-                save.reset();
-                setEditing(s);
-              }}
-            >
-              Editar {s.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Button
-        variant="secondary"
-        onClick={() => {
-          save.reset();
-          setEditing('new');
-        }}
-      >
-        Nueva sucursal
-      </Button>
+      <div className="card-header">
+        <h2>Sucursales</h2>
+        <Button
+          onClick={() => {
+            save.reset();
+            setEditing('new');
+          }}
+        >
+          <Icon name="plus" size={16} /> Nueva sucursal
+        </Button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sucursal</th>
+              <th>Dirección</th>
+              <th>Teléfono</th>
+              <th>Atiende</th>
+              <th>Zona horaria</th>
+              <th aria-label="Acciones" />
+            </tr>
+          </thead>
+          <tbody>
+            {sites.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <strong>{s.name}</strong>
+                </td>
+                <td>{s.address || <span className="muted">Sin dirección</span>}</td>
+                <td>{s.phoneE164 ?? <span className="muted">—</span>}</td>
+                <td>
+                  {weekdays
+                    .filter(([key]) => s.openingHours[key!]?.length)
+                    .map(([, label]) => label!.slice(0, 3))
+                    .join(' · ') || <span className="muted">Sin horario</span>}
+                </td>
+                <td>{s.timezone}</td>
+                <td className="actions-cell">
+                  <Button
+                    variant="secondary"
+                    aria-label={'Editar ' + s.name}
+                    onClick={() => {
+                      save.reset();
+                      setEditing(s);
+                    }}
+                  >
+                    <Icon name="edit" size={15} /> Editar
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {editing && (
         <Modal title={site ? 'Editar sucursal' : 'Nueva sucursal'} onClose={() => setEditing(null)}>
           <form

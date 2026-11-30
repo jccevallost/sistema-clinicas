@@ -137,7 +137,9 @@ export function ClinicPage() {
             />
           </Field>
         </div>
-        <Button type="submit">Guardar</Button>
+        <div className="form-footer">
+          <Button type="submit">Guardar cambios</Button>
+        </div>
       </form>
       <SiteSettings sites={c.sites} />
       <section className="card">
@@ -157,10 +159,7 @@ export function ClinicPage() {
             />
           </label>
         ))}
-        <p className="muted small">
-          Con un módulo desactivado, sus pantallas y rutas de la API responden "módulo no activo".
-          Pruébelo con Financiero y la página de Cobro con Deuna.
-        </p>
+        <p className="muted small">Un módulo apagado oculta sus pantallas para todo el equipo.</p>
       </section>
       <section className="card">
         <h2>Consumo del mes (costo real medido)</h2>

@@ -30,3 +30,47 @@ export const FDI_GROUPS = [
     teeth: [51, 52, 53, 54, 55, 61, 62, 63, 64, 65, 71, 72, 73, 74, 75, 81, 82, 83, 84, 85],
   },
 ] as const;
+
+type ServiceCode = (typeof SERVICE_CATALOG)[number]['code'];
+const BY_CONDITION: Record<string, ServiceCode> = {
+  FRACTURE: 'RES-F',
+  EXTRACTION: 'EXT',
+  MISSING: 'IMP',
+  IMPLANT: 'IMP',
+  CROWN: 'COR',
+  SEALANT: 'SELL',
+};
+
+/** Suggested service for a planned odontogram finding; the professional can change it. */
+export function suggestService(condition: string, surfaces: number) {
+  const code =
+    condition === 'CARIES' || condition === 'RESTORATION'
+      ? surfaces > 1
+        ? 'RES-C'
+        : 'RES-S'
+      : BY_CONDITION[condition];
+  return SERVICE_CATALOG.find((service) => service.code === code);
+}
+
+/** One quote line per tooth and finding; surfaces of the same finding are counted together. */
+export function linesFromFindings(
+  marks: { tooth: number; condition: string; surface: string }[],
+): { description: string; tooth: number; quantity: number; unitCents: number }[] {
+  const groups = new Map<string, { tooth: number; condition: string; surfaces: Set<string> }>();
+  for (const mark of marks) {
+    const key = mark.tooth + ':' + mark.condition;
+    const group = groups.get(key) ?? {
+      tooth: mark.tooth,
+      condition: mark.condition,
+      surfaces: new Set(),
+    };
+    group.surfaces.add(mark.surface);
+    groups.set(key, group);
+  }
+  return [...groups.values()].flatMap(({ tooth, condition, surfaces }) => {
+    const service = suggestService(condition, surfaces.has('TOTAL') ? 5 : surfaces.size);
+    return service
+      ? [{ description: service.name, tooth, quantity: 1, unitCents: service.cents }]
+      : [];
+  });
+}

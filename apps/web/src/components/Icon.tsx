@@ -18,6 +18,10 @@ const paths = {
   moon: 'M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11z',
   archive: 'M3 4h18v5H3zM5 9v11h14V9m-10 4h6',
   id: 'M3 5h18v14H3zM7 15h4m-3-5h2m4 0h4m-4 4h4',
+  phone:
+    'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+  mail: 'M3 6h18v12H3zm0 0 9 7 9-7',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4zm9-13 4 4',
   chat: 'M4 4h16v12H9l-5 4V4zm4 5h8m-8 3h5',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2zM7 14h3m4 0h3m-10 4h3',

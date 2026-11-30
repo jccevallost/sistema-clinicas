@@ -36,9 +36,8 @@ export function Referrals({ patientId }: { patientId?: string }) {
     <div className="stack">
       <div className="page-head">
         <div>
-          {!patientId && <span className="eyebrow">CONTINUIDAD ENTRE PROFESIONALES</span>}
           <h1 style={patientId ? { fontSize: 24 } : undefined}>Interconsultas</h1>
-          <p className="lead">Solicitud, responsable, respuesta y cierre en un mismo recorrido.</p>
+          <p className="lead">Derivaciones entre profesionales y su respuesta.</p>
         </div>
         {can(me, 'phase:assign') && (
           <Button
@@ -305,7 +304,6 @@ export function Traceability({ patientId }: { patientId?: string }) {
     <div className="stack">
       <div className="page-head">
         <div>
-          {!patientId && <span className="eyebrow">CADA MATERIAL TIENE UNA HISTORIA</span>}
           <h1 style={patientId ? { fontSize: 24 } : undefined}>Trazabilidad</h1>
           <p className="lead">
             Procedimiento, material, lote y ciclo de esterilización vinculados al paciente.

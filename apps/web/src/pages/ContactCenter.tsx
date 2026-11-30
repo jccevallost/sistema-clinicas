@@ -439,7 +439,6 @@ export function ContactCenter() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">RECEPCIÓN DIGITAL</span>
           <h1>Centro de contacto</h1>
           <p className="lead">Reserva online, conversaciones y seguimiento de pacientes.</p>
         </div>

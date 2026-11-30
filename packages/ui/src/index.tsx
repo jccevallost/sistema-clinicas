@@ -110,7 +110,7 @@ export function Metric({
         <div className="stat">{value}</div>
         <small>
           {variation}
-          {variation ? ' · ' : ''}
+          {variation && period ? ' · ' : ''}
           {period}
         </small>
       </div>

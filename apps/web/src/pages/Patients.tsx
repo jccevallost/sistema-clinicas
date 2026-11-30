@@ -47,6 +47,30 @@ function idHint(type: string, value: string) {
   return null;
 }
 
+const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const THIS_YEAR = new Date().getFullYear();
+const RELATIONS = [
+  'Madre',
+  'Padre',
+  'Cónyuge o pareja',
+  'Hijo/a',
+  'Hermano/a',
+  'Abuelo/a',
+  'Otro familiar',
+  'Amigo/a',
+];
+const ID_TYPES = [
+  ['CEDULA', 'Cédula'],
+  ['RUC', 'RUC'],
+  ['PASAPORTE', 'Pasaporte'],
+] as const;
+const SEXES = [
+  ['', 'Sin especificar'],
+  ['F', 'Femenino'],
+  ['M', 'Masculino'],
+  ['X', 'Otro'],
+] as const;
+
 export function Patients() {
   const { data: me } = useMe();
   const qc = useQueryClient();
@@ -56,6 +80,22 @@ export function Patients() {
   const [idType, setIdType] = useState('CEDULA');
   const [idNumber, setIdNumber] = useState('');
   const [phone, setPhone] = useState('');
+  const [birth, setBirth] = useState({ d: '', m: '', y: '' });
+  const [sex, setSex] = useState('');
+  const monthDays = birth.y && birth.m ? new Date(+birth.y, +birth.m, 0).getDate() : 31;
+  const birthDate =
+    birth.d && birth.m && birth.y && +birth.d <= monthDays
+      ? `${birth.y}-${birth.m.padStart(2, '0')}-${birth.d.padStart(2, '0')}`
+      : '';
+  const now = new Date();
+  const age = birthDate
+    ? now.getFullYear() -
+      +birth.y -
+      (now.getMonth() + 1 < +birth.m ||
+      (now.getMonth() + 1 === +birth.m && now.getDate() < +birth.d)
+        ? 1
+        : 0)
+    : null;
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const fieldError = (name: string) => fields[name];
@@ -76,6 +116,8 @@ export function Patients() {
       });
       setShowForm(false);
       setIdNumber('');
+      setBirth({ d: '', m: '', y: '' });
+      setSex('');
       setPhone('');
       void qc.invalidateQueries({ queryKey: ['patients'] });
     },
@@ -103,11 +145,11 @@ export function Patients() {
       lastName: f.get('lastName'),
       ...(phone ? { phone } : {}),
       ...(f.get('email') ? { email: f.get('email') } : {}),
-      ...(f.get('birthDate') ? { birthDate: f.get('birthDate') } : {}),
+      ...(birthDate ? { birthDate } : {}),
       whatsappOptIn: f.get('whatsapp') === 'on',
       marketingOptIn: f.get('marketing') === 'on',
       dataOptIn: f.get('dataConsent') === 'on',
-      sex: f.get('sex') || undefined,
+      sex: sex || undefined,
       address: f.get('address') || undefined,
       occupation: f.get('occupation') || undefined,
       referralSource: f.get('source') || undefined,
@@ -139,9 +181,8 @@ export function Patients() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <span className="eyebrow">CADA PERSONA, UNA HISTORIA</span>
           <h1>Pacientes</h1>
-          <p className="lead">Tu directorio de pacientes, con toda su información a mano.</p>
+          <p className="lead">Busca un paciente o registra uno nuevo.</p>
         </div>
         {can(me, 'patient:write') && (
           <Button onClick={() => setShowForm((s) => !s)}>
@@ -165,14 +206,20 @@ export function Patients() {
             aria-label="Nuevo paciente"
           >
             <h3>Identificación y datos personales</h3>
+            <div className="chip-row" role="group" aria-label="Tipo de identificación">
+              {ID_TYPES.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={idType === value}
+                  onClick={() => setIdType(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="row">
-              <Field label="Tipo de identificación">
-                <select value={idType} onChange={(e) => setIdType(e.target.value)}>
-                  <option value="CEDULA">Cédula</option>
-                  <option value="RUC">RUC</option>
-                  <option value="PASAPORTE">Pasaporte</option>
-                </select>
-              </Field>
               <Field label="Número" error={fieldError('idNumber')}>
                 <input
                   value={idNumber}
@@ -194,17 +241,62 @@ export function Patients() {
               <Field label="Apellidos" error={fieldError('lastName')}>
                 <input name="lastName" required />
               </Field>
-              <Field label="Fecha de nacimiento" error={fieldError('birthDate')}>
-                <input name="birthDate" type="date" max={new Date().toISOString().slice(0, 10)} />
+            </div>
+            <div className="row">
+              <Field
+                label={'Fecha de nacimiento' + (age !== null ? ` · ${age} años` : '')}
+                error={fieldError('birthDate')}
+              >
+                <div className="birth-picker">
+                  <select
+                    aria-label="Día de nacimiento"
+                    value={birth.d}
+                    onChange={(e) => setBirth({ ...birth, d: e.target.value })}
+                  >
+                    <option value="">Día</option>
+                    {Array.from({ length: monthDays }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Mes de nacimiento"
+                    value={birth.m}
+                    onChange={(e) => setBirth({ ...birth, m: e.target.value })}
+                  >
+                    <option value="">Mes</option>
+                    {MONTHS.map((m, i) => (
+                      <option key={m} value={i + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Año de nacimiento"
+                    value={birth.y}
+                    onChange={(e) => setBirth({ ...birth, y: e.target.value })}
+                  >
+                    <option value="">Año</option>
+                    {Array.from({ length: 111 }, (_, i) => THIS_YEAR - i).map((y) => (
+                      <option key={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
               </Field>
-              <Field label="Sexo registrado">
-                <select name="sex">
-                  <option value="">Sin especificar</option>
-                  <option value="F">Femenino</option>
-                  <option value="M">Masculino</option>
-                  <option value="X">Otro</option>
-                </select>
-              </Field>
+            </div>
+            <div className="chip-row" role="group" aria-label="Sexo registrado">
+              {SEXES.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={sex === value}
+                  onClick={() => setSex(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <div className="row">
               <Field label="Teléfono (WhatsApp)" error={fieldError('phone')}>
@@ -233,10 +325,31 @@ export function Patients() {
                   <input name="address" autoComplete="street-address" />
                 </Field>
                 <Field label="Ocupación">
-                  <input name="occupation" />
+                  <input name="occupation" list="occupations" />
+                  <datalist id="occupations">
+                    {['Estudiante', 'Empleado/a', 'Independiente', 'Jubilado/a', 'Ama de casa'].map(
+                      (o) => (
+                        <option key={o} value={o} />
+                      ),
+                    )}
+                  </datalist>
                 </Field>
                 <Field label="Aseguradora / convenio">
-                  <input name="insurance" />
+                  <input name="insurance" list="insurers" placeholder="Particular si no tiene" />
+                  <datalist id="insurers">
+                    {[
+                      'IESS',
+                      'ISSFA',
+                      'ISSPOL',
+                      'Salud S.A.',
+                      'Ecuasanitas',
+                      'BMI',
+                      'Bupa',
+                      'Confiamed',
+                    ].map((o) => (
+                      <option key={o} value={o} />
+                    ))}
+                  </datalist>
                 </Field>
                 <Field label="Póliza / afiliación">
                   <input name="policy" />
@@ -260,21 +373,40 @@ export function Patients() {
                   <input name="emergencyName" />
                 </Field>
                 <Field label="Parentesco del contacto">
-                  <input name="emergencyRelationship" />
+                  <select name="emergencyRelationship" defaultValue="">
+                    <option value="" disabled>
+                      Elegir…
+                    </option>
+                    {RELATIONS.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="Teléfono de emergencia">
                   <input name="emergencyPhone" type="tel" placeholder="099 123 4567" />
                 </Field>
               </div>
             </div>
-            <details className="form-section">
-              <summary>Representante del paciente (si corresponde)</summary>
+            <details className="form-section" open={age !== null && age < 18}>
+              <summary>
+                Representante del paciente
+                {age !== null && age < 18
+                  ? ' · obligatorio, es menor de edad'
+                  : ' (si corresponde)'}
+              </summary>
               <div className="form-grid" style={{ marginTop: 18 }}>
                 <Field label="Nombre del representante">
                   <input name="guardianName" />
                 </Field>
                 <Field label="Relación con el paciente">
-                  <input name="guardianRelationship" />
+                  <select name="guardianRelationship" defaultValue="">
+                    <option value="" disabled>
+                      Elegir…
+                    </option>
+                    {['Madre', 'Padre', 'Tutor legal', 'Abuelo/a', 'Otro familiar'].map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="Teléfono del representante">
                   <input name="guardianPhone" type="tel" />
@@ -282,19 +414,30 @@ export function Patients() {
               </div>
             </details>
             <div className="form-section">
-              <h3>Consentimientos independientes</h3>
-              <label className="check">
-                <input type="checkbox" name="dataConsent" /> Acepta el tratamiento de sus datos
-                personales
-              </label>
-              <label className="check">
-                <input type="checkbox" name="whatsapp" /> Acepta recibir mensajes por WhatsApp
-                (citas y seguimiento)
-              </label>
-              <label className="check">
-                <input type="checkbox" name="marketing" /> Acepta recibir promociones
-                (consentimiento separado, LOPDP)
-              </label>
+              <h3>Consentimientos</h3>
+              {(
+                [
+                  [
+                    'dataConsent',
+                    'Acepta el tratamiento de sus datos personales',
+                    'Requerido por la LOPDP',
+                  ],
+                  [
+                    'whatsapp',
+                    'Acepta recibir mensajes por WhatsApp',
+                    'Recordatorios de citas y seguimiento',
+                  ],
+                  ['marketing', 'Acepta recibir promociones', 'Opcional, se pide por separado'],
+                ] as const
+              ).map(([name, label, help]) => (
+                <label key={name} className="toggle">
+                  <span>
+                    <strong>{label}</strong>
+                    <div className="muted small">{help}</div>
+                  </span>
+                  <input type="checkbox" name={name} />
+                </label>
+              ))}
             </div>
             <Feedback error={create.error} />
             <div className="form-footer">
