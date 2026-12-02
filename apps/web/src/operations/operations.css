@@ -173,24 +173,232 @@
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-.report-chart-row {
-  display: grid;
-  grid-template-columns: minmax(110px, 1.4fr) minmax(65px, 2fr) minmax(80px, 1fr);
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0;
-  font-size: var(--fs-dense);
-}
-.report-chart-row i {
-  display: block;
-  background: var(--chart-1);
-  height: 13px;
-  border-radius: 4px;
-}
-
 .ops-bars small {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Reportes IA: paleta validada (dataviz) — ingresos verde, gastos naranja; acento para una sola serie. */
+:root {
+  --viz-income: #00957a;
+  --viz-expense: #e0662a;
+}
+:root[data-theme='dark'] {
+  --viz-income: #2fae91;
+  --viz-expense: #e2733a;
+}
+[data-tone='income'] {
+  --tone: var(--viz-income);
+}
+[data-tone='expense'] {
+  --tone: var(--viz-expense);
+}
+[data-tone='accent'] {
+  --tone: var(--accent);
+}
+
+.dash-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.dash-caption {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-dense);
+}
+.dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+.dash-kpi {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.dash-kpi strong {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.dash-kpi .badge {
+  justify-self: start;
+  font-variant-numeric: tabular-nums;
+}
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.dash-callout {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  font-size: var(--fs-dense);
+}
+
+.viz-line {
+  position: relative;
+}
+.viz-line svg {
+  display: block;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.viz-line svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.viz-legend {
+  display: flex;
+  gap: var(--space-3);
+  font-size: var(--fs-dense);
+  color: var(--muted);
+}
+.viz-legend span::before,
+.viz-tip span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--tone);
+  vertical-align: -1px;
+}
+.viz-grid line,
+.viz-zero line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.viz-zero line {
+  stroke: var(--muted);
+}
+.viz-grid text,
+.viz-zero text,
+.viz-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.viz-tick[data-on] {
+  fill: var(--text);
+  font-weight: 700;
+}
+.viz-cursor {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+.viz-path {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.viz-dot {
+  fill: var(--tone);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.viz-tip {
+  position: absolute;
+  display: grid;
+  gap: 2px;
+  min-width: 150px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  font-size: var(--fs-dense);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.viz-tip b {
+  float: right;
+  margin-left: 12px;
+}
+.viz-table summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-dense);
+  margin-top: var(--space-2);
+}
+.viz-table td,
+.viz-table th {
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.viz-bars li > button,
+.viz-bars li > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.2fr) 2fr minmax(90px, auto);
+  grid-template-areas: 'label track value' 'note note note';
+  align-items: center;
+  column-gap: var(--space-2);
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-dense);
+  text-align: left;
+}
+.viz-bars li > button {
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+.viz-bars li > button:hover,
+.viz-bars li[data-on] > button {
+  background: var(--surface-alt);
+}
+.viz-bars li[data-on] .viz-bar-label {
+  font-weight: 700;
+}
+.viz-bar-label {
+  grid-area: label;
+}
+.viz-bar-track {
+  grid-area: track;
+}
+.viz-bar-track i {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--viz-income);
+}
+.viz-bar-track i[data-negative] {
+  background: var(--viz-expense);
+}
+.viz-bars strong {
+  grid-area: value;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.viz-bars small {
+  grid-area: note;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz-bars li > button {
+    transition: none;
+  }
 }

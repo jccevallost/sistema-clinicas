@@ -28,6 +28,9 @@ import { Team } from './pages/Team';
 import { Tools } from './pages/Tools';
 
 const Marketing = lazy(() => import('./pages/Marketing').then((m) => ({ default: m.Marketing })));
+const Intelligence = lazy(() =>
+  import('./pages/Intelligence').then((m) => ({ default: m.Intelligence })),
+);
 const Operations = lazy(() =>
   import('./pages/Operations').then((m) => ({ default: m.Operations })),
 );
@@ -143,6 +146,7 @@ function App() {
           <Route path="consulta-rapida" element={null} />
           <Route path="marketing" element={<Marketing />} />
           <Route path="operaciones" element={<Operations />} />
+          <Route path="reportes-ia" element={<Intelligence />} />
           <Route path="contacto" element={<ContactCenter />} />
           <Route path="agenda" element={<Agenda />} />
           <Route path="asistente" element={<Assistant />} />

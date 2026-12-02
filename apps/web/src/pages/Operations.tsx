@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { can, useMe } from '../session';
 import { api } from '../api';
 import { Feedback } from '../components/PracticeUI';
-import { ExternalInvoices, ReportChat } from '../operations/Insights';
+import { ExternalInvoices } from '../operations/Insights';
 import { ManagementReport } from '../operations/Report';
 import { CashBook, Inventory, Laboratory, TeamChat } from '../operations/Records';
 import { PatientImport } from '../operations/PatientImport';
@@ -24,12 +24,6 @@ export function Operations() {
       label: 'Analítica',
       show: can(me, 'reports:financial') && enabled('FINANCE'),
       view: ManagementReport,
-    },
-    {
-      id: 'ai',
-      label: 'Reportes IA',
-      show: can(me, 'reports:financial') && enabled('FINANCE'),
-      view: ReportChat,
     },
     {
       id: 'invoice',

@@ -4,9 +4,21 @@ import { Button, Field } from '@dental/ui';
 import { localDay, type AnalyticalAnswer, type OperationRow } from '@dental/shared';
 import { api } from '../api';
 import { Feedback, money } from '../components/PracticeUI';
+import { BarList, LineChart, compact } from './Charts';
 import type { Patient } from '../pages/Patients';
-const sample =
-  '¿Cuánto facturé en implantes este mes vs. el pasado y qué doctor tiene más presupuestos sin cerrar?';
+const suggestions = [
+  '¿Cuánto facturé este mes en implantes vs el mes pasado y qué doctores están facturando más?',
+  '¿Qué sucursal fue más rentable el mes pasado?',
+  '¿Cómo evolucionaron los ingresos en los últimos 12 meses?',
+  '¿Qué tratamientos dejan más ingresos este año?',
+  '¿Cuántos pacientes nuevos tuvimos este mes?',
+];
+const fmt = (unit: AnalyticalAnswer['charts'][number]['unit']) => (n: number) =>
+  unit === 'USD'
+    ? money(n)
+    : unit === 'PERCENT'
+      ? n.toFixed(1).replace('.', ',') + ' %'
+      : String(n);
 export function ReportChat() {
   const [question, setQuestion] = useState(''),
     [history, setHistory] = useState<AnalyticalAnswer[]>([]),
@@ -16,7 +28,7 @@ export function ReportChat() {
     queryFn: () => api<{ ready: boolean }>('/operations/report-chat/status'),
   });
   const ask = useMutation({
-    mutationFn: () =>
+    mutationFn: (question: string) =>
       api<AnalyticalAnswer>('/operations/report-chat', {
         method: 'POST',
         body: JSON.stringify({
@@ -36,12 +48,15 @@ export function ReportChat() {
     <section className="card stack">
       <div>
         <h2>Pregúntale a tus indicadores</h2>
-        <p>Consulta la clínica activa por tratamiento, período y profesional.</p>
+        <p>
+          Facturación, gastos, utilidad, sucursales, profesionales, tratamientos, citas y pacientes.
+          La respuesta llega con su gráfica.
+        </p>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          ask.mutate();
+          ask.mutate(question);
         }}
       >
         <Field label="Pregunta sobre tu clínica">
@@ -50,14 +65,11 @@ export function ReportChat() {
             maxLength={350}
             minLength={4}
             required
-            placeholder={sample}
+            placeholder={suggestions[0]}
             onChange={(e) => setQuestion(e.target.value)}
           />
         </Field>
         <div className="contact-actions">
-          <button className="text-button" type="button" onClick={() => setQuestion(sample)}>
-            Comparar implantes y presupuestos abiertos
-          </button>
           {ready.data?.ready && (
             <label className="check">
               <input
@@ -73,6 +85,22 @@ export function ReportChat() {
           </Button>
         </div>
       </form>
+      <div className="chip-row" role="group" aria-label="Preguntas sugeridas">
+        {suggestions.map((s) => (
+          <button
+            key={s}
+            type="button"
+            className="chip"
+            disabled={ask.isPending}
+            onClick={() => {
+              setQuestion(s);
+              ask.mutate(s);
+            }}
+          >
+            {s}
+          </button>
+        ))}
+      </div>
       <Feedback error={ask.error} />
       {history.map((a, i) => (
         <article className="report-answer" key={history.length - i}>
@@ -83,27 +111,27 @@ export function ReportChat() {
               <figcaption>
                 <strong>{c.title}</strong>
               </figcaption>
-              {c.rows.map((r, j) => (
-                <div key={j} className="report-chart-row">
-                  <span>{r.label}</span>
-                  <i
-                    aria-hidden="true"
-                    style={{
-                      width:
-                        (Math.abs(r.value) * 100) /
-                          Math.max(1, ...c.rows.map((n) => Math.abs(n.value))) +
-                        '%',
-                    }}
-                  />
-                  <strong>
-                    {r.observations
-                      ? c.unit === 'USD'
-                        ? money(r.value)
-                        : r.value
-                      : 'Sin registros'}
-                  </strong>
-                </div>
-              ))}
+              {c.shape === 'trend' ? (
+                <LineChart
+                  label={c.title}
+                  labels={c.rows.map((r) => r.label)}
+                  series={[{ name: c.title, tone: 'accent', values: c.rows.map((r) => r.value) }]}
+                  format={fmt(c.unit)}
+                  axisFormat={c.unit === 'USD' ? compact : fmt(c.unit)}
+                  height={220}
+                />
+              ) : (
+                <BarList
+                  label={c.title}
+                  format={fmt(c.unit)}
+                  rows={c.rows.map((r, j) => ({
+                    id: String(j),
+                    label: r.label,
+                    value: r.value,
+                    note: r.observations ? undefined : 'Sin registros',
+                  }))}
+                />
+              )}
               <small>{c.detail}</small>
             </figure>
           ))}

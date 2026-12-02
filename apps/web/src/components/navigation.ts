@@ -13,6 +13,12 @@ type Item = {
 export const groups: { name: string; items: Item[] }[] = [
   { name: '', items: [{ to: '/', label: 'Mi día', icon: 'grid' }] },
   {
+    name: 'Inteligencia',
+    items: [
+      { to: '/reportes-ia', label: 'Reportes IA', icon: 'spark', permission: 'reports:financial' },
+    ],
+  },
+  {
     name: 'Atención',
     items: [
       { to: '/agenda', label: 'Agenda', icon: 'calendar', permission: 'schedule:read' },

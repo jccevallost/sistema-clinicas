@@ -38,6 +38,7 @@ import { ApiZodBody, ZodPipe } from '../../common/http/zod';
 import { currentTenant } from '../../common/tenancy/tenant-context';
 import { RequirePermission, RequiresModule } from '../identity/decorators';
 import { clinicPerformance } from './operations-report';
+import { ownerDashboard } from './operations-dashboard';
 
 const dateRange = z
   .object({ from: z.iso.date(), to: z.iso.date() })
@@ -177,6 +178,22 @@ export class OperationsController {
         diff: { from, to },
       });
       return { from, to, clinics: [item] };
+    });
+  }
+
+  @Get('dashboard')
+  @RequiresModule('FINANCE')
+  @RequirePermission('reports:financial')
+  dashboard(@Query('months') raw?: string) {
+    const months = Math.min(13, Math.max(3, Number(raw) || 12));
+    return this.prisma.tenant(async (tx) => {
+      const data = await ownerDashboard(tx, months);
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: 'operations.dashboard',
+        diff: { from: data.from, to: data.to },
+      });
+      return data;
     });
   }
 

@@ -104,11 +104,16 @@ export function questionScope(body: z.infer<typeof AnalyticalQuestion>, today = 
   }
   const explicit = normalize(body.treatment ?? topicFollow ?? '');
   const matched = q.match(
-    /(?:factur\w*|cobr\w*|ingresos|gastos|egresos)(?:\s+(?:total|solo))?\s+(?:en|por|de)\s+(.+?)(?=\s+(?:este|esta|ese|esa|el mes|mes|hoy|ayer|durante|entre|en el|desde|del \d|vs\.?|versus|contra|compar|y (?:que|cual|cuant))\b|[?¿,;]|$)/,
+    /(?:factur\w*|cobr\w*|ingresos|gastos|egresos|gan\w*)(?:\s+(?!(?:en|por|de)\b)[a-z]+){0,4}?\s+(?:en|por|de)\s+(.+?)(?=\s+(?:este|esta|ese|esa|el mes|mes|hoy|ayer|durante|entre|en el|en los|ultimos?|desde|del \d|vs\.?|versus|contra|compar|y (?:que|cual|cuant))\b|[?¿,;]|$)/,
   );
   const topic = explicit || matched?.[1]?.trim() || '';
   const generic =
-    /^(?:mi |la )?(clinica|sede|todas? las? categorias|todo|este mes|el mes pasado)$/.test(topic);
+    /^(?:mi |la )?(clinica|sede|todas? las? categorias|todo|este mes|el mes pasado|los|las|el|la)$/.test(
+      topic,
+    ) ||
+    /\b(?:sucursal|sede|doctor|profesional|odontolog|tratamiento|mes|clinica|paciente)\w*/.test(
+      topic,
+    );
   const treatment = generic ? '' : topic;
   const stem = (s: string) => s.replace(/(?:cion(?:es)?|ologia|s)$/, '');
   return {
@@ -124,6 +129,19 @@ export function questionScope(body: z.infer<typeof AnalyticalQuestion>, today = 
     attendance: /\bcitas?\b|inasisten/.test(q),
     margin: /margen|rentabilidad|contribucion/.test(q),
     closed: /aceptad|cerrad[oa]s?\b/.test(q) && !/sin cerrar|pendiente|abiert/.test(q),
+    // "¿Qué doctor factura/cobra más?" (la cartera de presupuestos por emisor ya la cubre quotes).
+    bySite: /sucursal|\bsedes?\b/.test(q),
+    profit: /gananc|utilidad|resultado|rentab|perdida|rinde/.test(q),
+    byTreatment: /(?:que|cual\w*|por) tratamientos?|tratamientos? (?:mas|que mas)/.test(q),
+    newPatients: /pacientes? nuev/.test(q),
+    trendMonths:
+      /evoluci|tendencia|mes a mes|mensual|por mes|crecimiento|ultimos?\s+\d+\s+meses/.test(q)
+        ? Math.min(12, Math.max(2, Number(q.match(/ultimos?\s+(\d+)\s+meses/)?.[1] ?? 6)))
+        : 0,
+    byDoctor:
+      /\b(doctor\w*|odontolog\w*|profesional\w*|especialista\w*)\b/.test(q) &&
+      /factur|cobr|ingres/.test(q) &&
+      !/presupuest|cotizaci/.test(q),
   };
 }
 const usd = (cents: number) =>
@@ -138,14 +156,32 @@ export async function answerQuestion(
   const charts: AnalyticalChart[] = [];
   const sentences: string[] = [];
   const ranges = s.compare ? [s.previous, s.current] : [s.current];
-  const needsLedger = s.invoice || s.cash || s.expense || s.margin;
+  // Solo meses cerrados: si el período termina a mitad de mes, ese mes queda fuera de la serie.
+  const last = s.current.to < monthBounds(s.current.to, 0).to ? -1 : 0;
+  const months = s.trendMonths
+    ? Array.from({ length: s.trendMonths }, (_, i) =>
+        monthBounds(s.current.to, last + i + 1 - s.trendMonths),
+      )
+    : [];
+  const needsLedger =
+    s.invoice ||
+    s.cash ||
+    s.expense ||
+    s.margin ||
+    s.bySite ||
+    s.profit ||
+    s.byTreatment ||
+    s.byDoctor ||
+    !!months.length;
+  const since = [ranges[0]!.from, months[0]?.from ?? ranges[0]!.from].sort()[0]!;
   const ledger = needsLedger
     ? await tx.clinicOperation.findMany({
         where: {
           kind: { in: ['CASH_IN', 'CASH_OUT', 'INVOICE'] },
-          day: { gte: new Date(ranges[0]!.from), lte: new Date(s.current.to) },
+          day: { gte: new Date(since), lte: new Date(s.current.to) },
         },
         select: {
+          siteId: true,
           day: true,
           kind: true,
           amountCents: true,
@@ -232,6 +268,217 @@ export async function answerQuestion(
         '.',
     );
   }
+  const inRange = (day: Date, r: Range) => iso(day) >= r.from && iso(day) <= r.to;
+  const cashTotals = (r: Range, siteId?: string | null) => {
+    let income = 0,
+      expense = 0,
+      observations = 0;
+    for (const row of ledger) {
+      if (row.kind === 'INVOICE' || !inRange(row.day, r) || (siteId && row.siteId !== siteId))
+        continue;
+      observations++;
+      if (row.kind === 'CASH_IN') income += row.amountCents;
+      else expense += row.amountCents;
+    }
+    return { income, expense, observations };
+  };
+  const pct = (part: number, whole: number) => (whole ? Math.round((1000 * part) / whole) / 10 : 0);
+  if (s.profit && !s.bySite) {
+    const rows = ranges.map((r) => {
+      const t = cashTotals(r);
+      return { label: periodLabel(r), value: t.income - t.expense, observations: t.observations };
+    });
+    charts.push({
+      title: 'Utilidad de caja',
+      unit: 'USD',
+      rows,
+      detail: 'Ingresos cobrados menos gastos pagados del período.',
+    });
+    sentences.push(
+      'Utilidad de caja. ' + rows.map((r) => r.label + ' · ' + usd(r.value)).join(' / ') + '.',
+    );
+  }
+  if (s.bySite) {
+    const sites = await tx.site.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    const stats = sites
+      .map((site) => ({ ...site, ...cashTotals(s.current, site.id) }))
+      .filter((x) => x.observations);
+    const byIncome = [...stats].sort((a, b) => b.income - a.income);
+    const byMargin = [...stats].sort(
+      (a, b) => pct(b.income - b.expense, b.income) - pct(a.income - a.expense, a.income),
+    );
+    charts.push(
+      {
+        title: 'Ingresos por sucursal',
+        unit: 'USD',
+        rows: byIncome.map((x) => ({
+          label: x.name,
+          value: x.income,
+          observations: x.observations,
+        })),
+        detail: 'Cobros registrados, ' + periodLabel(s.current) + '.',
+      },
+      {
+        title: 'Utilidad por sucursal',
+        unit: 'USD',
+        rows: [...stats]
+          .sort((a, b) => b.income - b.expense - (a.income - a.expense))
+          .map((x) => ({
+            label: x.name,
+            value: x.income - x.expense,
+            observations: x.observations,
+          })),
+        detail: 'Ingresos cobrados menos gastos pagados de cada sucursal.',
+      },
+      {
+        title: 'Margen por sucursal',
+        unit: 'PERCENT',
+        rows: byMargin.map((x) => ({
+          label: x.name,
+          value: pct(x.income - x.expense, x.income),
+          observations: x.observations,
+        })),
+        detail: 'Utilidad sobre ingresos. Mide qué sucursal es más rentable, no cuál vende más.',
+      },
+    );
+    sentences.push(
+      byIncome[0]
+        ? byIncome[0].name +
+            ' genera más ingresos (' +
+            usd(byIncome[0].income) +
+            ') y ' +
+            byMargin[0]!.name +
+            ' tiene la mejor rentabilidad (' +
+            pct(byMargin[0]!.income - byMargin[0]!.expense, byMargin[0]!.income) +
+            ' % de margen).'
+        : 'Ninguna sucursal tiene movimientos en ' + periodLabel(s.current) + '.',
+    );
+  }
+  if (s.byTreatment) {
+    const totals = new Map<string, { value: number; observations: number }>();
+    for (const r of ledger) {
+      const d = r.data as { treatment?: string };
+      if (r.kind !== 'CASH_IN' || !d.treatment || !inRange(r.day, s.current)) continue;
+      const t = totals.get(d.treatment) ?? { value: 0, observations: 0 };
+      t.value += r.amountCents;
+      t.observations++;
+      totals.set(d.treatment, t);
+    }
+    const rows = [...totals]
+      .map(([label, t]) => ({ label, ...t }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 8);
+    charts.push({
+      title: 'Ingresos por tratamiento',
+      unit: 'USD',
+      rows,
+      detail: 'Los 8 tratamientos con más cobros, ' + periodLabel(s.current) + '.',
+    });
+    sentences.push(
+      rows[0]
+        ? rows[0].label + ' es el tratamiento que más ingresa (' + usd(rows[0].value) + ').'
+        : 'Ningún cobro del período tiene tratamiento registrado.',
+    );
+  }
+  if (months.length) {
+    const metric = s.expense
+      ? (r: Range) => cashTotals(r).expense
+      : s.profit
+        ? (r: Range) => cashTotals(r).income - cashTotals(r).expense
+        : (r: Range) => cashTotals(r).income;
+    const name = s.expense ? 'Gastos' : s.profit ? 'Utilidad' : 'Ingresos';
+    const rows = months.map((m) => ({
+      label: m.from.slice(0, 7),
+      value: metric(m),
+      observations: cashTotals(m).observations,
+    }));
+    const firstFull = rows[0]!.value,
+      lastFull = rows.at(-1)!.value;
+    charts.push({
+      title: name + ' por mes',
+      unit: 'USD',
+      shape: 'trend',
+      rows,
+      detail: 'Últimos ' + months.length + ' meses cerrados.',
+    });
+    sentences.push(
+      name +
+        ' por mes: de ' +
+        usd(firstFull) +
+        ' en ' +
+        rows[0]!.label +
+        ' a ' +
+        usd(lastFull) +
+        ' en el último mes cerrado' +
+        (firstFull
+          ? ' (' +
+            (lastFull >= firstFull ? '+' : '') +
+            pct(lastFull - firstFull, Math.abs(firstFull)) +
+            ' %).'
+          : '.'),
+    );
+  }
+  if (s.newPatients) {
+    const rows = [];
+    for (const r of ranges) {
+      const value = await tx.patient.count({
+        where: {
+          deletedAt: null,
+          createdAt: { gte: new Date(r.from), lte: new Date(r.to + 'T23:59:59Z') },
+        },
+      });
+      rows.push({ label: periodLabel(r), value, observations: value });
+    }
+    charts.push({
+      title: 'Pacientes nuevos',
+      unit: 'COUNT',
+      rows,
+      detail: 'Fichas creadas en el período.',
+    });
+    sentences.push(
+      'Pacientes nuevos · ' + rows.map((r) => r.label + ' · ' + r.value).join(' / ') + '.',
+    );
+  }
+  if (s.byDoctor) {
+    // Las facturas externas no guardan profesional: el ranking sale de los cobros asignados.
+    const totals = new Map<string, { value: number; observations: number }>();
+    for (const r of ledger) {
+      const d = r.data as { doctorId?: string; treatment?: string };
+      const day = iso(r.day);
+      if (r.kind !== 'CASH_IN' || !d.doctorId || day < s.current.from || day > s.current.to)
+        continue;
+      if (!matches([r.label, d.treatment].filter(Boolean).join(' '))) continue;
+      const t = totals.get(d.doctorId) ?? { value: 0, observations: 0 };
+      t.value += r.amountCents;
+      t.observations++;
+      totals.set(d.doctorId, t);
+    }
+    const people = await tx.clinicMembership.findMany({
+      where: { id: { in: [...totals.keys()] } },
+      select: { id: true, user: { select: { fullName: true } } },
+    });
+    const rows = people
+      .map((p) => ({ label: p.user.fullName, ...totals.get(p.id)! }))
+      .sort((a, b) => b.value - a.value);
+    const title = 'Cobrado por profesional' + (s.treatment ? ' · ' + s.treatment : '');
+    charts.push({
+      title,
+      unit: 'USD',
+      rows,
+      detail:
+        'Cobros con profesional asignado, ' +
+        periodLabel(s.current) +
+        '. Las facturas externas no registran profesional.',
+    });
+    sentences.push(
+      rows[0]
+        ? title + ' · ' + rows[0].label + ' lidera con ' + usd(rows[0].value) + '.'
+        : title + ' · ningún cobro del período tiene profesional asignado.',
+    );
+  }
   if (s.quotes) {
     // El emisor del documento se conserva incluso si dejó de trabajar en la clínica.
     const doctors = await tx.$queryRaw<{ name: string; count: number }[]>`
@@ -299,7 +546,7 @@ export async function answerQuestion(
   }
   if (!charts.length)
     sentences.push(
-      'Puedo consultar facturación, cobros, gastos, margen, citas y presupuestos por profesional. Indica el indicador y el período.',
+      'Puedo consultar facturación, cobros, gastos, utilidad, margen, sucursales, tratamientos, profesionales, citas, pacientes nuevos y presupuestos, y su evolución mes a mes. Indica el indicador y el período.',
     );
   return {
     question: body.question,

@@ -121,7 +121,9 @@ export const ExternalInvoice = common
   );
 export type AnalyticalChart = {
   title: string;
-  unit: 'USD' | 'COUNT';
+  unit: 'USD' | 'COUNT' | 'PERCENT';
+  /** 'trend' = serie mensual en orden cronológico (se dibuja como línea). */
+  shape?: 'trend';
   rows: { label: string; value: number; observations: number }[];
   detail: string;
 };
@@ -131,4 +133,22 @@ export type AnalyticalAnswer = {
   charts: AnalyticalChart[];
   source: 'indicadores' | 'indicadores + IA';
   period: string;
+};
+/** Hechos mensuales por sede para el tablero del dueño; el cliente los agrega según el filtro. */
+export type OwnerDashboard = {
+  from: string;
+  to: string;
+  sites: { id: string; name: string }[];
+  doctors: { id: string; name: string }[];
+  cash: { month: string; siteId: string; income: number; expense: number; count: number }[];
+  doctorIncome: { month: string; siteId: string; doctorId: string; income: number }[];
+  treatments: {
+    month: string;
+    siteId: string;
+    treatment: string;
+    income: number;
+    cost: number;
+    count: number;
+  }[];
+  appointments: { month: string; siteId: string; booked: number; missed: number }[];
 };

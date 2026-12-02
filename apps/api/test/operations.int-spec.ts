@@ -299,3 +299,53 @@ it('responde la pregunta compuesta con facturación por línea y conteo de presu
   expect(r.charts[0].rows.map((x: { value: number }) => x.value)).toEqual([130000, 320000]);
   expect(r.charts[1].rows[0].value).toBeGreaterThan(0);
 });
+it('dice qué profesional cobra más a partir de los cobros asignados', async () => {
+  const r = (
+    await post('/report-chat', { question: '¿Qué doctor cobra más en resina este mes?' }).expect(
+      201,
+    )
+  ).body;
+  const chart = r.charts.find((c: { title: string }) =>
+    c.title.startsWith('Cobrado por profesional'),
+  );
+  expect(chart.rows[0]).toMatchObject({ label: 'owner' });
+  expect(chart.rows[0].value).toBeGreaterThanOrEqual(10105);
+  expect(r.answer).toContain('owner lidera');
+});
+it('responde la pregunta del dueño: implantes mes a mes, ranking de profesionales y rentabilidad por sucursal', async () => {
+  const ask = async (question: string) =>
+    (await post('/report-chat', { question }).expect(201)).body as {
+      answer: string;
+      charts: { title: string; unit: string; rows: { label: string; value: number }[] }[];
+    };
+  const r = await ask(
+    'cuanto facture este mes en implantes vs el mes pasado y que doctores estan facturando mas?',
+  );
+  expect(r.charts[0].rows.map((x) => x.value)).toEqual([130000, 320000]);
+  expect(r.charts.some((c) => c.title.startsWith('Cobrado por profesional'))).toBe(true);
+  const s = await ask('¿Qué sucursal es más rentable este mes?');
+  const margin = s.charts.find((c) => c.title.startsWith('Margen por sucursal'))!;
+  expect(margin.unit).toBe('PERCENT');
+  expect(margin.rows[0].value).toBeCloseTo((100 * (10105 - 2500)) / 10105, 1);
+  expect(s.answer).toContain('mejor rentabilidad');
+});
+it('entrega el tablero del dueño por mes, sucursal, profesional y tratamiento', async () => {
+  await http
+    .get(base + '/dashboard?months=3')
+    .set(auth(reception))
+    .expect(403);
+  const d = (
+    await http
+      .get(base + '/dashboard?months=3')
+      .set(auth())
+      .expect(200)
+  ).body;
+  const month = today.slice(0, 7);
+  expect(d.cash).toContainEqual({ month, siteId: site, income: 10105, expense: 2500, count: 1 });
+  expect(d.doctorIncome).toContainEqual({ month, siteId: site, doctorId, income: 10105 });
+  expect(d.treatments).toContainEqual(
+    expect.objectContaining({ month, treatment: 'Resina', income: 10105, cost: 4000, count: 1 }),
+  );
+  expect(d.sites.map((x: { id: string }) => x.id)).toContain(site);
+  expect(d.sites.map((x: { id: string }) => x.id)).not.toContain(otherSite);
+});
