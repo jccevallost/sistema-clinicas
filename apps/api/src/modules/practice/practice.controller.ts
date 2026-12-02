@@ -298,7 +298,19 @@ export class PracticeController {
         patientId,
         diff: { count: rows.length },
       });
-      return rows;
+      if (!demographicGrant) return rows;
+      // El nombre viaja con el registro: las pantallas no dependen de una lista corta de pacientes.
+      const people = await tx.patient.findMany({
+        where: {
+          id: { in: [...new Set(rows.flatMap((r) => (r.patientId ? [r.patientId] : [])))] },
+        },
+        select: { id: true, firstName: true, lastName: true },
+      });
+      const names = new Map(people.map((p) => [p.id, p.firstName + ' ' + p.lastName]));
+      return rows.map((r) => ({
+        ...r,
+        patientName: r.patientId ? names.get(r.patientId) : undefined,
+      }));
     });
   }
 

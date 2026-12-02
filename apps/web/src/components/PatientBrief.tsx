@@ -18,15 +18,24 @@ export function PatientBrief({ id, onOpen }: { id: string; onOpen: (tab: string)
   const teeth = [...new Set(planned.map((r) => r.data.tooth))];
   const last = notes.data?.notes[0],
     active = inter.data?.filter((r) => ['REQUESTED', 'ACCEPTED'].includes(r.data.status)) ?? [];
-  const cards: { tab: string; icon: IconName; title: string; value: string; detail: string }[] = [
+  const cards: {
+    tab: string;
+    icon: IconName;
+    title: string;
+    value: string;
+    detail: string;
+    loading: boolean;
+  }[] = [
     {
+      loading: dental.isLoading,
       tab: 'odontograma',
       icon: 'tooth',
       title: 'Por tratar',
-      value: dental.isLoading ? '…' : String(teeth.length),
+      value: String(teeth.length),
       detail: teeth.length ? 'Piezas ' + teeth.join(', ') : 'Sin marcas planificadas',
     },
     {
+      loading: endo.isLoading,
       tab: 'endodograma',
       icon: 'layers',
       title: 'Endodoncia',
@@ -34,6 +43,7 @@ export function PatientBrief({ id, onOpen }: { id: string; onOpen: (tab: string)
       detail: endo.data?.[0]?.data.diagnosis ?? 'Sin registro',
     },
     {
+      loading: inter.isLoading,
       tab: 'interconsultas',
       icon: 'referral',
       title: 'Interconsultas',
@@ -41,6 +51,7 @@ export function PatientBrief({ id, onOpen }: { id: string; onOpen: (tab: string)
       detail: active.map((r) => r.data.specialty).join(', ') || 'Ninguna abierta',
     },
     {
+      loading: notes.isLoading,
       tab: 'historia',
       icon: 'history',
       title: 'Última evolución',
@@ -63,8 +74,14 @@ export function PatientBrief({ id, onOpen }: { id: string; onOpen: (tab: string)
               <Icon name={card.icon} />
             </span>
             <span className="stat-label">{card.title}</span>
-            <strong>{card.value}</strong>
-            <small>{card.detail}</small>
+            {card.loading ? (
+              <span className="brief-skel" aria-label="Cargando" role="status" />
+            ) : (
+              <>
+                <strong className="brief-reveal">{card.value}</strong>
+                <small className="brief-reveal">{card.detail}</small>
+              </>
+            )}
             <span className="brief-go">
               <Icon name="chevron" size={14} />
             </span>

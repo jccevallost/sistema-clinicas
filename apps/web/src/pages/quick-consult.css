@@ -22,12 +22,12 @@
   justify-content: space-between;
   padding: 0.9rem 1rem;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--ok-soft);
 }
 .quick-status span,
 .quick-snapshot span {
-  font-size: 0.875rem;
+  font-size: var(--fs-dense);
 }
 .quick-action {
   align-self: end;
@@ -35,7 +35,7 @@
 .quick-snapshot {
   background: var(--surface-alt);
   padding: 1rem;
-  border-radius: 0.75rem;
+  border-radius: 14px;
 }
 .quick-snapshot button {
   margin: 0.6rem 0.8rem 0 0;
@@ -64,4 +64,49 @@
 }
 .quick-tabs {
   margin: 0;
+}
+
+.quote-line {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.quote-line select {
+  width: auto;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.stepper button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-title);
+  cursor: pointer;
+}
+.stepper button:disabled {
+  opacity: 0.35;
+}
+.stepper span {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 600;
+}
+.quote-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: var(--space-3);
+}
+@media (max-width: 640px) {
+  .quote-line {
+    grid-template-columns: 1fr auto;
+  }
 }

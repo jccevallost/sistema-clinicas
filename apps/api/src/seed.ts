@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { seedDemoFunnel } from './modules/engagement/seed-funnel';
 import { seedContact } from './modules/engagement/seed-contact';
 import { seedOperations } from './modules/operations/demo-seed';
+import { seedShowcase } from './demo-showcase';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -509,6 +510,7 @@ async function main() {
   await seedContact(db, quito.id);
   await seedDemoFunnel(db, quito.id);
   await seedOperations(db, quito.id);
+  await seedShowcase(db, quito.id);
 
   const dir = join(__dirname, '..', '..', '..', '.local');
   mkdirSync(dir, { recursive: true });

@@ -168,6 +168,8 @@ export type PracticeRecord<K extends RecordKind = RecordKind> = {
   id: string;
   kind: K;
   patientId: string | null;
+  /** Presente cuando quien consulta puede ver los datos del paciente. */
+  patientName?: string;
   memberId: string | null;
   data: PracticeData[K];
   version: number;

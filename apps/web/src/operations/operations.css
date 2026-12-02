@@ -1,3 +1,11 @@
+:root {
+  --chart-1: #18836e;
+  --chart-2: #c56b32;
+}
+:root[data-theme='dark'] {
+  --chart-1: #4cc1a6;
+  --chart-2: #e8935c;
+}
 .ops-tabs {
   overflow: auto;
   max-width: 100%;
@@ -33,7 +41,7 @@
   color: white;
 }
 .ops-kpis > div:nth-child(3) span {
-  color: #e2eee7;
+  color: var(--border);
 }
 .ops-report-grid {
   display: grid;
@@ -43,19 +51,19 @@
 .ops-legend {
   display: flex;
   gap: 1.25rem;
-  font-size: 0.85rem;
+  font-size: var(--fs-dense);
 }
 .ops-legend span:before {
   content: '';
   display: inline-block;
   width: 0.65rem;
   height: 0.65rem;
-  border-radius: 3px;
-  background: #18836e;
+  border-radius: 4px;
+  background: var(--chart-1);
   margin-right: 0.4rem;
 }
 .ops-legend span:nth-child(2):before {
-  background: #c56b32;
+  background: var(--chart-2);
 }
 .ops-chart {
   display: flex;
@@ -65,12 +73,12 @@
   padding: 1rem 0;
 }
 .ops-bars {
-  flex: 1 0 1.25rem;
+  flex: 1 0 2.5rem;
   text-align: center;
-  max-width: 4rem;
+  max-width: 7rem;
 }
 .ops-bars > div {
-  height: 7rem;
+  height: 9rem;
   display: flex;
   align-items: end;
   justify-content: center;
@@ -79,19 +87,23 @@
 }
 .ops-bars i {
   display: block;
-  width: 32%;
-  max-width: 1.6rem;
-  background: #18836e;
-  border-radius: 3px 3px 0 0;
+  width: 36%;
+  max-width: 2.25rem;
+  background: var(--chart-1);
+  border-radius: 4px 4px 0 0;
+  transition: height 300ms var(--ease-smooth-out);
 }
 .ops-bars i + i {
-  background: #c56b32;
+  background: var(--chart-2);
+}
+.ops-bars:hover i {
+  filter: brightness(1.08);
 }
 .ops-bars small,
 .ops-block,
 .ops-thread small {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--fs-meta);
 }
 .ops-signals {
   list-style: none;
@@ -107,7 +119,7 @@
   display: block;
 }
 .ops-signals span {
-  font-size: 0.88rem;
+  font-size: var(--fs-dense);
   color: var(--muted);
 }
 .ops-indicators {
@@ -116,12 +128,12 @@
   gap: 1rem;
 }
 .ops-indicators dt {
-  font-size: 0.88rem;
+  font-size: var(--fs-dense);
   color: var(--muted);
 }
 .ops-indicators dd {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: var(--fs-section);
   font-weight: 700;
 }
 .ops-compose {
@@ -158,7 +170,7 @@
 .report-answer figure {
   margin: 12px 0;
   padding: 14px;
-  border: 1px solid #cfded8;
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 .report-chart-row {
@@ -167,11 +179,18 @@
   align-items: center;
   gap: 8px;
   margin: 10px 0;
-  font-size: 0.87rem;
+  font-size: var(--fs-dense);
 }
 .report-chart-row i {
   display: block;
-  background: #187858;
+  background: var(--chart-1);
   height: 13px;
-  border-radius: 3px;
+  border-radius: 4px;
+}
+
+.ops-bars small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

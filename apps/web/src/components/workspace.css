@@ -1,5 +1,6 @@
 .dental-shell {
-  --accent: color-mix(in srgb, var(--clinic-accent, #176b62) 75%, #101b2d);
+  /* El acento sale del color de marca de cada clínica, oscurecido para asegurar contraste con texto blanco. */
+  --accent: color-mix(in srgb, var(--clinic-accent, #176b62) 54%, #101b2d);
   --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
   grid-template-columns: 224px minmax(0, 1fr);
 }
@@ -22,14 +23,14 @@
 .dental-shell .brand-symbol {
   width: 38px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 14px;
   color: var(--accent-text);
 }
 .dental-shell .sidebar-links {
   padding: 0 var(--space-1);
 }
 .dental-shell .nav-group {
-  font-size: 0.71rem;
+  font-size: var(--fs-micro);
   letter-spacing: 0.055em;
   color: var(--muted);
   font-weight: 800;
@@ -38,8 +39,8 @@
 .dental-shell .side a:not(.clinic-brand) {
   color: var(--muted);
   margin: 1px 0;
-  min-height: 36px;
-  font-size: 0.84rem;
+  min-height: 40px;
+  font-size: var(--fs-dense);
   padding: var(--space-2);
   border-radius: 10px;
 }
@@ -84,7 +85,7 @@
   align-items: center;
   gap: var(--space-1);
   white-space: normal;
-  font-size: 0.8rem;
+  font-size: var(--fs-meta);
   line-height: 1.25;
 }
 .breadcrumb a {
@@ -102,7 +103,7 @@
   gap: var(--space-2);
   align-items: center;
   white-space: nowrap;
-  font-size: 0.8rem;
+  font-size: var(--fs-meta);
 }
 .dental-shell .search-trigger {
   border: 1px solid var(--border);
@@ -112,7 +113,7 @@
 }
 .search-trigger kbd {
   font: inherit;
-  font-size: 0.68rem;
+  font-size: var(--fs-micro);
   color: var(--muted);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -138,7 +139,7 @@
   min-width: 0;
 }
 .dental-shell .site-picker select {
-  max-width: 180px;
+  max-width: 220px;
   background: var(--surface);
   color: var(--text);
 }
@@ -153,7 +154,7 @@
 }
 .global-results h3 {
   margin: 0 0 var(--space-1);
-  font-size: 0.78rem;
+  font-size: var(--fs-meta);
   color: var(--muted);
 }
 .global-results a {
@@ -228,7 +229,7 @@
     flex-direction: column;
     background: var(--surface);
     box-shadow: var(--shadow-2);
-    animation: drawer-in 150ms ease-out;
+    animation: drawer-in var(--duration-slow) var(--ease-smooth-out);
   }
   @keyframes drawer-in {
     from {
@@ -290,7 +291,7 @@
   }
   .dental-shell .site-picker select {
     max-width: 110px;
-    font-size: 0.75rem;
+    font-size: var(--fs-meta);
   }
   .dental-shell .site-picker svg {
     display: none;
@@ -300,7 +301,7 @@
   }
   .sync-indicator {
     margin-left: auto;
-    font-size: 0.71rem;
+    font-size: var(--fs-micro);
     white-space: normal;
     line-height: 1.1;
   }
@@ -334,7 +335,7 @@
     border-radius: 10px;
     text-decoration: none;
     gap: var(--space-1);
-    font-size: 0.67rem;
+    font-size: var(--fs-micro);
     font-weight: 700;
   }
   .bottom-nav a[aria-current='page'] {
@@ -390,12 +391,13 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
-:root[data-theme='dark'] :is(th, .tabs, .table-toolbar, .schedule-col-head, .kv, .global-search) {
+:root[data-theme='dark'] :is(th, .table-toolbar, .schedule-col-head, .global-search) {
   background: var(--surface-alt);
   color: var(--muted);
   border-color: var(--border);
 }
-:root[data-theme='dark'] :is(.schedule-lane, .schedule-hour, .appointment-row, td, .page-head) {
+:root[data-theme='dark']
+  :is(.schedule-lane, .schedule-hour, .appointment-row, td, .page-head, .kv) {
   color: var(--text);
   border-color: var(--border);
 }
@@ -403,17 +405,14 @@
   :is(.icon-button, .breadcrumb strong, .stat, .stat-label, .appointment-time, .field > span) {
   color: var(--text);
 }
-:root[data-theme='dark'] :is(.contact-tabs button, .contact-panel, .contact-slot, .contact-card) {
+:root[data-theme='dark'] :is(.contact-panel, .contact-slot, .contact-card) {
   background: var(--surface);
   color: var(--text);
   border-color: var(--border);
 }
-:root[data-theme='dark'] :is(.schedule-event, .appointment-block, .appointment-slot) {
+:root[data-theme='dark'] :is(.appointment-block, .appointment-slot) {
   color: var(--text);
   background: var(--accent-soft);
-}
-.dental-shell {
-  --accent: color-mix(in srgb, var(--clinic-accent, #176b62) 54%, #101b2d);
 }
 .dental-shell .search-trigger {
   width: auto;
@@ -441,7 +440,7 @@
 .dental-shell .side a[aria-current='page']:not(.clinic-brand) {
   background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 700;
 }
 @media (max-width: 767px) {
   .dental-shell .search-trigger {
@@ -540,7 +539,7 @@ a.dashboard-metric {
 }
 .quote-line-price span {
   color: var(--muted);
-  font-size: 0.77rem;
+  font-size: var(--fs-meta);
 }
 @media (max-width: 767px) {
   .quote-services .line-item-form {

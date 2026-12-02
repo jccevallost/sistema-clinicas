@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { PatientBrief } from '../components/PatientBrief';
 import { DentalChart, EndoChart } from '../components/DentalChart';
 import { Icon } from '../components/Icon';
@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ALERT_TYPES } from '@dental/domain';
 import { Button, Field } from '@dental/ui';
 import { api, HttpError } from '../api';
-import { can, fmtDate, useMe } from '../session';
+import { can, fmtDate, fmtDay, useMe } from '../session';
 import type { Patient } from './Patients';
 
 type Alert = {
@@ -56,6 +56,34 @@ export function PatientDetail() {
     },
   });
   const [tab, setTab] = useState('resumen');
+  // Solo la primera vez el panel espera a que entren el encabezado y las pestañas.
+  const [switched, setSwitched] = useState(false);
+  const openTab = (key: string) => {
+    setSwitched(true);
+    setTab(key);
+  };
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const bar = tabsRef.current;
+    const line = bar?.querySelector<HTMLElement>('.tabs-indicator');
+    const move = (animate: boolean) => {
+      const active = bar?.querySelector<HTMLElement>('button.active');
+      if (!line || !active) return;
+      if (!animate) line.style.transition = 'none';
+      line.style.width = active.offsetWidth + 'px';
+      line.style.transform = `translateX(${active.offsetLeft}px)`;
+      if (!animate) {
+        void line.offsetWidth;
+        line.style.transition = '';
+      }
+    };
+    move(placed.current);
+    placed.current = true;
+    const onResize = () => move(false);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  });
   const [edit, setEdit] = useState(false);
   const patch = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -88,7 +116,7 @@ export function PatientDetail() {
     );
   const d = p.data!;
   return (
-    <div className="stack">
+    <div className="stack patient-enter">
       <Link className="back-link" to="/pacientes">
         <Icon name="chevron" size={15} style={{ transform: 'rotate(180deg)' }} />
         Directorio de pacientes
@@ -180,14 +208,14 @@ export function PatientDetail() {
                 key={a.id}
                 className={`badge ${a.severity === 'HIGH' ? 'bad' : 'warning'}`}
                 title={a.description}
-                onClick={() => setTab('resumen')}
+                onClick={() => openTab('resumen')}
               >
                 {TYPE_LABEL[a.type]} · {a.description}
               </button>
             ))}
         </div>
       )}
-      <div className="tabs">
+      <div className="tabs has-indicator" ref={tabsRef}>
         {[
           ['resumen', 'Resumen'],
           ...(clinical
@@ -202,160 +230,177 @@ export function PatientDetail() {
           ...(can(me, 'quote:write') ? [['presupuestos', 'Presupuestos']] : []),
           ...(can(me, 'traceability:write') ? [['trazabilidad', 'Trazabilidad']] : []),
         ].map(([key, label]) => (
-          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key!)} key={key}>
+          <button
+            className={tab === key ? 'active' : ''}
+            aria-current={tab === key ? 'true' : undefined}
+            data-label={label}
+            onClick={() => openTab(key!)}
+            key={key}
+          >
             {label}
           </button>
         ))}
+        <span className="tabs-indicator" aria-hidden="true" />
       </div>
-      {tab === 'resumen' && (
-        <>
-          {clinical && <PatientBrief id={id} onOpen={setTab} />}
+      <div
+        className="patient-panel"
+        key={tab}
+        style={switched ? undefined : { animationDelay: 'calc(var(--duration-stagger) * 3)' }}
+      >
+        {tab === 'resumen' && (
+          <>
+            {clinical && <PatientBrief id={id} onOpen={openTab} />}
 
-          <section className="card">
-            <h2>Contacto</h2>
-            <div className="contact-row">
-              {d.phoneE164 ? (
-                <a className="btn secondary" href={'tel:' + d.phoneE164}>
-                  <Icon name="phone" size={16} /> {d.phoneE164}
-                </a>
-              ) : (
-                <span className="muted">Sin teléfono</span>
-              )}
-              {d.phoneE164 && d.whatsappOptIn && (
-                <a
-                  className="btn secondary"
-                  href={'https://wa.me/' + d.phoneE164.replace('+', '')}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="chat" size={16} /> WhatsApp
-                </a>
-              )}
-              {d.email && (
-                <a className="btn secondary" href={'mailto:' + d.email}>
-                  <Icon name="mail" size={16} /> {d.email}
-                </a>
-              )}
-              {d.birthDate && <span className="badge">Nació el {fmtDate(d.birthDate)}</span>}
-            </div>
-            <details className="more-data">
-              <summary>Más datos del paciente</summary>
-              <dl className="kv">
-                <dt>Dirección</dt>
-                <dd>{d.address || 'Sin registrar'}</dd>
-                <dt>Ocupación</dt>
-                <dd>{d.occupation || 'Sin registrar'}</dd>
-                <dt>Emergencia</dt>
-                <dd>
-                  {d.emergencyContact
-                    ? `${d.emergencyContact.name} · ${d.emergencyContact.relationship} · ${d.emergencyContact.phone}`
-                    : 'Sin registrar'}
-                </dd>
-                <dt>Representante</dt>
-                <dd>{d.guardian ? `${d.guardian.name} · ${d.guardian.phone}` : 'No registrado'}</dd>
-                <dt>Seguro / convenio</dt>
-                <dd>
-                  {d.insurance
-                    ? `${d.insurance.provider} · ${d.insurance.policy}`
-                    : 'Sin registrar'}
-                </dd>
-                <dt>Origen</dt>
-                <dd>{d.referralSource || 'Sin registrar'}</dd>
-                <dt>WhatsApp</dt>
-                <dd>{d.whatsappOptIn ? 'Aceptó' : 'No'}</dd>
-                <dt>Marketing</dt>
-                <dd>{d.marketingOptIn ? 'Aceptó' : 'No'}</dd>
-              </dl>
-            </details>
-          </section>
-          <section className="card">
-            <h2>Alertas clínicas</h2>
-            <Feedback error={alerts.error ?? add.error} />
-            {!clinical ? (
-              <p className="alert">
-                Su rol no tiene acceso a datos clínicos. Si se intenta leerlos directamente por la
-                API, el sistema lo rechaza y lo registra en la auditoría.
-              </p>
-            ) : (
-              <>
-                <p className="muted small">
-                  <Icon name="shield" size={14} /> Cada vez que se abre esta sección, la lectura
-                  queda registrada en la auditoría.
-                </p>
-                <ul className="plain-list">
-                  {alerts.data?.map((a) => (
-                    <li key={a.id} style={{ margin: '8px 0' }}>
-                      <span className={`badge ${a.severity === 'HIGH' ? 'bad' : 'accent'}`}>
-                        {TYPE_LABEL[a.type]} · {SEV[a.severity]}
-                      </span>{' '}
-                      {a.description} {a.code && <code>({a.code})</code>}
-                      {a.verifiedAt && (
-                        <span className="muted small"> — verificada {fmtDate(a.verifiedAt)}</span>
-                      )}
-                    </li>
-                  ))}
-                  {alerts.data?.length === 0 && <li className="muted">Sin alertas registradas.</li>}
-                </ul>
-                {can(me, 'clinical:write') && (
-                  <details className="more-data">
-                    <summary>
-                      <Icon name="plus" size={15} /> Nueva alerta
-                    </summary>
-                    <form
-                      className="row"
-                      aria-label="Nueva alerta"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const f = new FormData(e.currentTarget);
-                        add.mutate({
-                          type: f.get('type'),
-                          code: f.get('code') || undefined,
-                          description: f.get('description'),
-                          severity: f.get('severity'),
-                        });
-                        e.currentTarget.reset();
-                      }}
-                    >
-                      <Field label="Tipo">
-                        <select name="type">
-                          {ALERT_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {TYPE_LABEL[t]}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Descripción">
-                        <input name="description" required placeholder="Ej.: toma warfarina" />
-                      </Field>
-                      <Field label="Código">
-                        <input name="code" placeholder="ANTICOAGULANT" />
-                      </Field>
-                      <Field label="Severidad">
-                        <select name="severity" defaultValue="MEDIUM">
-                          <option value="LOW">Baja</option>
-                          <option value="MEDIUM">Media</option>
-                          <option value="HIGH">Alta</option>
-                        </select>
-                      </Field>
-                      <Button type="submit">Agregar alerta</Button>
-                    </form>
-                  </details>
+            <section className="card">
+              <h2>Contacto</h2>
+              <div className="contact-row">
+                {d.phoneE164 ? (
+                  <a className="btn secondary" href={'tel:' + d.phoneE164}>
+                    <Icon name="phone" size={16} /> {d.phoneE164}
+                  </a>
+                ) : (
+                  <span className="muted">Sin teléfono</span>
                 )}
-              </>
-            )}
-          </section>
-        </>
-      )}
-      {tab === 'odontograma' && clinical && <DentalChart patientId={id} />}
-      {tab === 'endodograma' && clinical && <EndoChart patientId={id} />}
-      {tab === 'estetica' && clinical && (
-        <ClinicalStudio key={id} patientId={id} writable={can(me, 'clinical:write')} />
-      )}
-      {tab === 'presupuestos' && can(me, 'quote:write') && <Quotes patientId={id} />}
-      {tab === 'interconsultas' && clinical && <Referrals patientId={id} />}
-      {tab === 'trazabilidad' && can(me, 'traceability:write') && <Traceability patientId={id} />}
-      {tab === 'historia' && clinical && <PatientHistory patientId={id} />}
+                {d.phoneE164 && d.whatsappOptIn && (
+                  <a
+                    className="btn secondary"
+                    href={'https://wa.me/' + d.phoneE164.replace('+', '')}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Icon name="chat" size={16} /> WhatsApp
+                  </a>
+                )}
+                {d.email && (
+                  <a className="btn secondary" href={'mailto:' + d.email}>
+                    <Icon name="mail" size={16} /> {d.email}
+                  </a>
+                )}
+                {d.birthDate && <span className="badge">Nació el {fmtDay(d.birthDate)}</span>}
+              </div>
+              <details className="more-data">
+                <summary>Más datos del paciente</summary>
+                <dl className="kv">
+                  <dt>Dirección</dt>
+                  <dd>{d.address || 'Sin registrar'}</dd>
+                  <dt>Ocupación</dt>
+                  <dd>{d.occupation || 'Sin registrar'}</dd>
+                  <dt>Emergencia</dt>
+                  <dd>
+                    {d.emergencyContact
+                      ? `${d.emergencyContact.name} · ${d.emergencyContact.relationship} · ${d.emergencyContact.phone}`
+                      : 'Sin registrar'}
+                  </dd>
+                  <dt>Representante</dt>
+                  <dd>
+                    {d.guardian ? `${d.guardian.name} · ${d.guardian.phone}` : 'No registrado'}
+                  </dd>
+                  <dt>Seguro / convenio</dt>
+                  <dd>
+                    {d.insurance
+                      ? `${d.insurance.provider} · ${d.insurance.policy}`
+                      : 'Sin registrar'}
+                  </dd>
+                  <dt>Origen</dt>
+                  <dd>{d.referralSource || 'Sin registrar'}</dd>
+                  <dt>WhatsApp</dt>
+                  <dd>{d.whatsappOptIn ? 'Aceptó' : 'No'}</dd>
+                  <dt>Marketing</dt>
+                  <dd>{d.marketingOptIn ? 'Aceptó' : 'No'}</dd>
+                </dl>
+              </details>
+            </section>
+            <section className="card">
+              <h2>Alertas clínicas</h2>
+              <Feedback error={alerts.error ?? add.error} />
+              {!clinical ? (
+                <p className="alert">
+                  Su rol no tiene acceso a datos clínicos. Si se intenta leerlos directamente por la
+                  API, el sistema lo rechaza y lo registra en la auditoría.
+                </p>
+              ) : (
+                <>
+                  <p className="muted small">
+                    <Icon name="shield" size={14} /> Cada vez que se abre esta sección, la lectura
+                    queda registrada en la auditoría.
+                  </p>
+                  <ul className="plain-list">
+                    {alerts.data?.map((a) => (
+                      <li key={a.id} style={{ margin: '8px 0' }}>
+                        <span className={`badge ${a.severity === 'HIGH' ? 'bad' : 'accent'}`}>
+                          {TYPE_LABEL[a.type]} · {SEV[a.severity]}
+                        </span>{' '}
+                        {a.description} {a.code && <code>({a.code})</code>}
+                        {a.verifiedAt && (
+                          <span className="muted small"> — verificada {fmtDate(a.verifiedAt)}</span>
+                        )}
+                      </li>
+                    ))}
+                    {alerts.data?.length === 0 && (
+                      <li className="muted">Sin alertas registradas.</li>
+                    )}
+                  </ul>
+                  {can(me, 'clinical:write') && (
+                    <details className="more-data">
+                      <summary>
+                        <Icon name="plus" size={15} /> Nueva alerta
+                      </summary>
+                      <form
+                        className="row"
+                        aria-label="Nueva alerta"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const f = new FormData(e.currentTarget);
+                          add.mutate({
+                            type: f.get('type'),
+                            code: f.get('code') || undefined,
+                            description: f.get('description'),
+                            severity: f.get('severity'),
+                          });
+                          e.currentTarget.reset();
+                        }}
+                      >
+                        <Field label="Tipo">
+                          <select name="type">
+                            {ALERT_TYPES.map((t) => (
+                              <option key={t} value={t}>
+                                {TYPE_LABEL[t]}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Descripción">
+                          <input name="description" required placeholder="Ej.: toma warfarina" />
+                        </Field>
+                        <Field label="Código">
+                          <input name="code" placeholder="ANTICOAGULANT" />
+                        </Field>
+                        <Field label="Severidad">
+                          <select name="severity" defaultValue="MEDIUM">
+                            <option value="LOW">Baja</option>
+                            <option value="MEDIUM">Media</option>
+                            <option value="HIGH">Alta</option>
+                          </select>
+                        </Field>
+                        <Button type="submit">Agregar alerta</Button>
+                      </form>
+                    </details>
+                  )}
+                </>
+              )}
+            </section>
+          </>
+        )}
+        {tab === 'odontograma' && clinical && <DentalChart patientId={id} />}
+        {tab === 'endodograma' && clinical && <EndoChart patientId={id} />}
+        {tab === 'estetica' && clinical && (
+          <ClinicalStudio key={id} patientId={id} writable={can(me, 'clinical:write')} />
+        )}
+        {tab === 'presupuestos' && can(me, 'quote:write') && <Quotes patientId={id} />}
+        {tab === 'interconsultas' && clinical && <Referrals patientId={id} />}
+        {tab === 'trazabilidad' && can(me, 'traceability:write') && <Traceability patientId={id} />}
+        {tab === 'historia' && clinical && <PatientHistory patientId={id} />}
+      </div>
       {edit && (
         <Modal title="Editar datos del paciente" onClose={() => setEdit(false)}>
           <form

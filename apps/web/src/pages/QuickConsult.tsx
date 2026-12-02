@@ -392,7 +392,7 @@ function Workspace({
       <header className="page-head">
         <div>
           <h1>Consulta rápida</h1>
-          <p className="lead">Paciente, nota, presupuesto y próxima cita.</p>
+          <p className="lead">Nota, presupuesto y próxima cita en un solo paso.</p>
         </div>
         {!current && (
           <span className={'badge ' + (online ? 'ok' : 'accent')}>
@@ -419,16 +419,11 @@ function Workspace({
           open={!current || location.hash === '#pendientes' || undefined}
         >
           <summary>
-            <strong>
-              {current
-                ? 'Preparar este dispositivo para atender sin conexión'
-                : 'Desbloquear consultas guardadas'}
-            </strong>
+            <strong>{current ? 'Usar sin internet' : 'Desbloquear consultas guardadas'}</strong>
           </summary>
           <p className="muted small">
-            Se guardan cifrados los pacientes que elijas y las consultas pendientes. Necesitarás la
-            frase para desbloquearlos sin red. Borrar los datos del sitio antes de sincronizar
-            elimina las consultas pendientes.
+            Guarda protegidas las fichas que elijas para atender si se cae la conexión. No borres
+            los datos del navegador con consultas pendientes.
           </p>
           {current && vaults.some((v) => v.id === current.clinicId + '/' + current.memberId) && (
             <p>
@@ -620,72 +615,72 @@ function Workspace({
               Abrir ficha sincronizada
             </Link>
           )}
-          <section className="card" id="pendientes" aria-labelledby="pending-heading">
-            <div className="page-head">
-              <div>
-                <h2 id="pending-heading">Consultas pendientes</h2>
-                <p className="muted small">
-                  {contents.queue.length} pendientes · Las citas ocupan el horario al sincronizar.
-                </p>
+          {!!contents.queue.length && (
+            <section className="card" id="pendientes" aria-labelledby="pending-heading">
+              <div className="page-head">
+                <div>
+                  <h2 id="pending-heading">Consultas pendientes</h2>
+                  <p className="muted small">{contents.queue.length} pendientes</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  busy={syncing}
+                  disabled={!online || !firstPending}
+                  onClick={() => void sync()}
+                >
+                  Sincronizar ahora
+                </Button>
               </div>
-              <Button
-                variant="secondary"
-                busy={syncing}
-                disabled={!online || !firstPending}
-                onClick={() => void sync()}
-              >
-                Sincronizar ahora
-              </Button>
-            </div>
-            {contents.queue.map((j) => (
-              <div key={j.body.operationId} className="quick-job">
-                <strong>{j.name}</strong>{' '}
-                <span className="muted">{fmtDate(j.body.capturedAt)}</span>
-                {j.conflict ? (
-                  <>
-                    <p className="alert">{j.conflict}</p>
-                    <button
-                      className="link-btn"
-                      onClick={() => {
-                        setEdit(j);
-                        setFormKey((k) => k + 1);
-                        document.getElementById('quick-form')?.scrollIntoView();
-                      }}
-                    >
+              {contents.queue.map((j) => (
+                <div key={j.body.operationId} className="quick-job">
+                  <strong>{j.name}</strong>{' '}
+                  <span className="muted">{fmtDate(j.body.capturedAt)}</span>
+                  {j.conflict ? (
+                    <>
+                      <p className="alert">{j.conflict}</p>
+                      <button
+                        className="link-btn"
+                        onClick={() => {
+                          setEdit(j);
+                          setFormKey((k) => k + 1);
+                          document.getElementById('quick-form')?.scrollIntoView();
+                        }}
+                      >
+                        {j.body.appointment &&
+                        [
+                          'SCHEDULE_CONFLICT',
+                          'ON_LEAVE',
+                          'APPOINTMENT_EXPIRED',
+                          'DOCTOR_UNAVAILABLE',
+                          'CHAIR_INVALID',
+                        ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT')
+                          ? 'Elegir otra hora'
+                          : 'Corregir consulta'}
+                      </button>
                       {j.body.appointment &&
-                      [
-                        'SCHEDULE_CONFLICT',
-                        'ON_LEAVE',
-                        'APPOINTMENT_EXPIRED',
-                        'DOCTOR_UNAVAILABLE',
-                        'CHAIR_INVALID',
-                      ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT')
-                        ? 'Elegir otra hora'
-                        : 'Corregir consulta'}
-                    </button>
-                    {j.body.appointment &&
-                      [
-                        'SCHEDULE_CONFLICT',
-                        'ON_LEAVE',
-                        'APPOINTMENT_EXPIRED',
-                        'DOCTOR_UNAVAILABLE',
-                        'CHAIR_INVALID',
-                      ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT') && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => void dropAppointment(j)}
-                        >
-                          Guardar sin cita
-                        </Button>
-                      )}
-                  </>
-                ) : (
-                  <span className="badge accent">Pendiente</span>
-                )}
-              </div>
-            ))}
-          </section>
+                        [
+                          'SCHEDULE_CONFLICT',
+                          'ON_LEAVE',
+                          'APPOINTMENT_EXPIRED',
+                          'DOCTOR_UNAVAILABLE',
+                          'CHAIR_INVALID',
+                        ].includes(j.conflictCode ?? 'SCHEDULE_CONFLICT') && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => void dropAppointment(j)}
+                          >
+                            Guardar sin cita
+                          </Button>
+                        )}
+                    </>
+                  ) : (
+                    <span className="badge accent">Pendiente</span>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
         </>
       )}
     </div>
@@ -749,13 +744,20 @@ function ConsultForm({
         ...offlineChoices.filter((p) => !candidates.data?.some((c) => c.id === p.id)),
       ]
     : offlineChoices;
-  const oldLine = prior?.quote?.lines[0];
-  const [serviceCode, setService] = useState(oldLine ? 'previous' : '');
-  const [tooth, setTooth] = useState<number | undefined>(oldLine?.tooth);
-  const [quantity, setQuantity] = useState(oldLine?.quantity ?? 1);
-  const service = SERVICE_CATALOG.find((item) => item.code === serviceCode);
-  const unitCents = service?.cents ?? oldLine?.unitCents ?? 0;
-  const description = service?.name ?? oldLine?.description ?? '';
+  // Un plan real suele tener varios tratamientos: cada línea con su pieza y cantidad.
+  const [lines, setLines] = useState<
+    {
+      description: string;
+      unitCents: number;
+      quantity: number;
+      tooth?: number;
+      needsTooth?: boolean;
+    }[]
+  >(prior?.quote?.lines ?? []);
+  const setLine = (i: number, change: Partial<(typeof lines)[number]>) =>
+    setLines((all) => all.map((l, j) => (j === i ? { ...l, ...change } : l)));
+  const total = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
+  const [minutes, setMinutes] = useState(prior?.appointment?.data.minutes ?? 30);
   const ownDoctor = ctx.selfSchedule
     ? { id: ctx.memberId, user: { fullName: ctx.userName } }
     : ctx.selfSchedule === undefined &&
@@ -771,6 +773,10 @@ function ConsultForm({
     const data = new FormData(e.currentTarget);
     const val = (k: string) => String(data.get(k) ?? '').trim();
     try {
+      if (quote && !lines.length)
+        throw new Error('Agregue al menos un tratamiento al presupuesto.');
+      const noTooth = lines.find((l) => l.needsTooth && !l.tooth);
+      if (quote && noTooth) throw new Error('Elija la pieza de ' + noTooth.description + '.');
       const parsed = QuickConsultDto.safeParse({
         clinicId: ctx.clinicId,
         memberId: ctx.memberId,
@@ -793,18 +799,15 @@ function ConsultForm({
         note: val('note') || undefined,
         quote: quote
           ? {
-              title: prior?.quote?.title ?? description,
+              title:
+                prior?.quote?.title ??
+                lines
+                  .map((l) => l.description)
+                  .join(' + ')
+                  .slice(0, 160),
               validUntil: val('valid'),
               status: 'DRAFT',
-              lines: [
-                {
-                  description,
-                  tooth,
-                  quantity,
-                  unitCents,
-                },
-                ...(prior?.quote?.lines.slice(1) ?? []),
-              ],
+              lines: lines.map(({ needsTooth: _, ...l }) => l),
             }
           : undefined,
         appointment: appointment
@@ -819,7 +822,7 @@ function ConsultForm({
                 ),
                 status: 'SCHEDULED',
                 reason: val('reason'),
-                minutes: Number(val('minutes')),
+                minutes,
               },
             }
           : undefined,
@@ -842,10 +845,7 @@ function ConsultForm({
     <form id="quick-form" className="stack" onSubmit={save}>
       <section className="card stack">
         <div className="page-head">
-          <div>
-            <span className="eyebrow">FICHA</span>
-            <h2>Paciente de la consulta</h2>
-          </div>
+          <h2>Paciente</h2>
           {ctx.canCreate && (
             <div className="tabs quick-tabs">
               <button
@@ -900,7 +900,7 @@ function ConsultForm({
                 <strong>
                   {patient.firstName} {patient.lastName}
                 </strong>{' '}
-                <span className="muted small">Ficha consultada el {fmtDate(patient.cachedAt)}</span>
+                <span className="muted small">{fmtDate(patient.cachedAt)}</span>
                 {ctx.canReadClinical && (
                   <>
                     <p className={patient.alerts.length ? 'alert' : 'small muted'}>
@@ -985,160 +985,172 @@ function ConsultForm({
         )}
       </section>
       <section className="card stack">
-        <div>
-          <span className="eyebrow">ATENCIÓN</span>
-          <h2>Registro de la visita</h2>
-        </div>
+        <h2>Atención de hoy</h2>
         {ctx.canNote && <ClinicalNote initial={prior?.note} />}
-        {ctx.canQuote && (
-          <>
-            <label className="quick-option">
-              <input type="checkbox" checked={quote} onChange={(e) => setQuote(e.target.checked)} />
-              <Icon name="file" /> Preparar presupuesto
-            </label>
-            {quote && (
-              <div className="form-grid">
-                <Field label="Tratamiento presupuestado">
-                  <select
-                    required
-                    value={serviceCode}
-                    onChange={(event) => {
-                      setService(event.target.value);
-                      const picked = SERVICE_CATALOG.find(
-                        (item) => item.code === event.target.value,
-                      );
-                      if (picked && !picked.tooth) setTooth(undefined);
-                    }}
-                  >
-                    <option value="">Seleccionar un servicio</option>
-                    {oldLine && (
-                      <option value="previous">
-                        {oldLine.description} · {money(oldLine.unitCents)}
-                      </option>
-                    )}
-                    <ServiceOptions />
-                  </select>
-                </Field>
-                {(service?.tooth || (serviceCode === 'previous' && oldLine?.tooth)) && (
-                  <Field label="Pieza FDI">
-                    <select
-                      required={!!service?.tooth}
-                      value={tooth ?? ''}
-                      onChange={(event) =>
-                        setTooth(event.target.value ? Number(event.target.value) : undefined)
-                      }
-                    >
-                      <ToothOptions required={!!service?.tooth} />
-                    </select>
-                  </Field>
-                )}
-                <Field label="Cantidad">
-                  <select
-                    value={quantity}
-                    onChange={(event) => setQuantity(Number(event.target.value))}
-                  >
-                    {Array.from({ length: 100 }, (_, index) => (
-                      <option key={index + 1}>{index + 1}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Válido hasta">
-                  <input
-                    type="date"
-                    name="valid"
-                    required
-                    defaultValue={prior?.quote?.validUntil ?? addDays(localDay(), 30)}
-                  />
-                </Field>
-                <strong>
-                  Total{' '}
-                  {money(
-                    unitCents * quantity +
-                      (prior?.quote?.lines.slice(1) ?? []).reduce(
-                        (sum, line) => sum + line.quantity * line.unitCents,
-                        0,
-                      ),
-                  )}
-                </strong>
-              </div>
+        {(ctx.canQuote || ctx.canSchedule) && (
+          <div className="chip-row" role="group" aria-label="Agregar a la consulta">
+            {ctx.canQuote && (
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={quote}
+                onClick={() => setQuote(!quote)}
+              >
+                <Icon name="file" size={16} /> Presupuesto
+              </button>
             )}
-          </>
+            {ctx.canSchedule && (
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={appointment}
+                onClick={() => setAppointment(!appointment)}
+              >
+                <Icon name="calendar" size={16} /> Próxima cita
+              </button>
+            )}
+          </div>
         )}
-        {ctx.canSchedule && (
-          <>
-            <label className="quick-option">
-              <input
-                type="checkbox"
-                checked={appointment}
-                onChange={(e) => setAppointment(e.target.checked)}
-              />
-              <Icon name="calendar" /> Agendar próxima cita
-            </label>
-            {appointment && (
-              <div className="form-grid">
-                <Field label="Profesional">
-                  {ownDoctor ? (
-                    <select disabled value={ownDoctor.id}>
-                      <option value={ownDoctor.id}>{ownDoctor.user.fullName}</option>
-                    </select>
-                  ) : (
-                    <select
-                      name="doctor"
-                      required
-                      defaultValue={prior?.appointment?.memberId ?? ''}
-                    >
-                      <option value="">Seleccione</option>
-                      {ctx.doctors.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.user.fullName}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-                <Field label="Sillón">
+        {ctx.canQuote && quote && (
+          <div className="stack quote-lines">
+            <Field label="Agregar tratamiento">
+              <select
+                value=""
+                onChange={(event) => {
+                  const s = SERVICE_CATALOG.find((item) => item.code === event.target.value);
+                  if (s)
+                    setLines((all) => [
+                      ...all,
+                      {
+                        description: s.name,
+                        unitCents: s.cents,
+                        quantity: 1,
+                        needsTooth: !!s.tooth,
+                      },
+                    ]);
+                }}
+              >
+                <option value="">Elegir del catálogo…</option>
+                <ServiceOptions />
+              </select>
+            </Field>
+            {lines.map((l, i) => (
+              <div className="quote-line" key={i}>
+                <strong>{l.description}</strong>
+                {(l.needsTooth || l.tooth) && (
                   <select
-                    name="chair"
-                    required
-                    defaultValue={prior?.appointment?.data.chairId ?? ''}
+                    aria-label={'Pieza de ' + l.description}
+                    value={l.tooth ?? ''}
+                    onChange={(e) =>
+                      setLine(i, { tooth: e.target.value ? Number(e.target.value) : undefined })
+                    }
                   >
-                    <option value="">Seleccione</option>
-                    {ctx.chairs.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} · {c.site.name}
-                      </option>
-                    ))}
+                    <ToothOptions required={!!l.needsTooth} />
                   </select>
-                </Field>
-                <Field label="Inicio (hora de Ecuador)">
-                  <input
-                    type="datetime-local"
-                    required
-                    name="time"
-                    defaultValue={prior?.appointment?.data.startsAt.slice(0, 16)}
-                  />
-                </Field>
-                <Field label="Duración en minutos">
-                  <input
-                    type="number"
-                    required
-                    name="minutes"
-                    min={15}
-                    max={240}
-                    defaultValue={prior?.appointment?.data.minutes ?? 30}
-                  />
-                </Field>
-                <Field label="Motivo de la cita">
-                  <input
-                    name="reason"
-                    required
-                    defaultValue={prior?.appointment?.data.reason}
-                    maxLength={1000}
-                  />
-                </Field>
+                )}
+                <span className="stepper">
+                  <button
+                    type="button"
+                    aria-label={'Menos ' + l.description}
+                    disabled={l.quantity <= 1}
+                    onClick={() => setLine(i, { quantity: l.quantity - 1 })}
+                  >
+                    −
+                  </button>
+                  <span aria-label="Cantidad">{l.quantity}</span>
+                  <button
+                    type="button"
+                    aria-label={'Más ' + l.description}
+                    disabled={l.quantity >= 100}
+                    onClick={() => setLine(i, { quantity: l.quantity + 1 })}
+                  >
+                    +
+                  </button>
+                </span>
+                <span>{money(l.unitCents * l.quantity)}</span>
+                <button
+                  type="button"
+                  className="link-btn"
+                  aria-label={'Quitar ' + l.description}
+                  onClick={() => setLines((all) => all.filter((_, j) => j !== i))}
+                >
+                  <Icon name="close" size={16} />
+                </button>
               </div>
-            )}
-          </>
+            ))}
+            <div className="quote-foot">
+              <Field label="Válido hasta">
+                <input
+                  type="date"
+                  name="valid"
+                  required
+                  defaultValue={prior?.quote?.validUntil ?? addDays(localDay(), 30)}
+                />
+              </Field>
+              <strong>Total {money(total)}</strong>
+            </div>
+          </div>
+        )}
+        {ctx.canSchedule && appointment && (
+          <div className="form-grid">
+            <Field label="Profesional">
+              {ownDoctor ? (
+                <select disabled value={ownDoctor.id}>
+                  <option value={ownDoctor.id}>{ownDoctor.user.fullName}</option>
+                </select>
+              ) : (
+                <select name="doctor" required defaultValue={prior?.appointment?.memberId ?? ''}>
+                  <option value="">Seleccione</option>
+                  {ctx.doctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.user.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Sillón">
+              <select name="chair" required defaultValue={prior?.appointment?.data.chairId ?? ''}>
+                <option value="">Seleccione</option>
+                {ctx.chairs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.site.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Inicio (hora de Ecuador)">
+              <input
+                type="datetime-local"
+                required
+                name="time"
+                defaultValue={prior?.appointment?.data.startsAt.slice(0, 16)}
+              />
+            </Field>
+            <Field label="Duración">
+              <div className="chip-row" role="group" aria-label="Duración">
+                {[15, 30, 45, 60, 90].map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    className="chip"
+                    aria-pressed={minutes === m}
+                    onClick={() => setMinutes(m)}
+                  >
+                    {m} min
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Motivo de la cita">
+              <input
+                name="reason"
+                required
+                defaultValue={prior?.appointment?.data.reason}
+                maxLength={1000}
+              />
+            </Field>
+          </div>
         )}
         <Feedback error={localError || undefined} />
         <div className="form-footer">

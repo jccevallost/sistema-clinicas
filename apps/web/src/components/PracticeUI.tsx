@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type PracticeData, type PracticeRecord, type RecordKind } from '@dental/shared';
 import { api, HttpError } from '../api';
@@ -81,19 +81,34 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const [closing, setClosing] = useState(false);
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
     d.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
   }, []);
+  // La salida dura --duration-quick (más corta que la entrada) y luego se desmonta.
+  const close = () => {
+    if (closing) return;
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? 0
+      : parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--duration-quick'),
+        ) || 150;
+    setClosing(true);
+    window.setTimeout(onClose, ms);
+  };
   return (
     <dialog
       ref={ref}
       role="dialog"
       aria-modal="true"
-      className={`modal ${wide ? 'wide' : ''}`}
+      className={`modal ${wide ? 'wide' : ''} ${closing ? 'is-closing' : ''}`}
       aria-labelledby={id}
-      onCancel={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -103,14 +118,14 @@ export function Modal({
           event.clientY < rect.top ||
           event.clientY > rect.bottom
         )
-          onClose();
+          close();
       }}
     >
       <div className="modal-head">
         <div>
           <h2 id={id}>{title}</h2>
         </div>
-        <button type="button" className="icon-button" aria-label="Cerrar" onClick={onClose}>
+        <button type="button" className="icon-button" aria-label="Cerrar" onClick={close}>
           <Icon name="close" />
         </button>
       </div>

@@ -16,6 +16,14 @@
 .booking-heading p {
   margin: 0 0 4px;
 }
+.booking-filters {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.booking-clinic {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: var(--fs-dense);
+}
 .booking-card > section,
 .booking-card form,
 .contact-panel section + section {
@@ -33,23 +41,30 @@
   display: grid;
   text-align: left;
   gap: 3px;
-  background: white;
-  border: 1px solid #cedbd7;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
   cursor: pointer;
+  transition:
+    border-color 150ms,
+    background 150ms;
+}
+.slot:hover {
+  border-color: var(--accent);
 }
 .slot small {
-  font-size: 0.8rem;
-  color: #485f56;
+  font-size: var(--fs-meta);
+  color: var(--muted);
 }
 .slot.chosen {
-  background: #e7f6ef;
-  border-color: #187653;
-  box-shadow: inset 0 0 0 1px #187653;
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
 }
 .slot strong {
-  font-size: 1.05rem;
+  font-size: var(--fs-title);
 }
 .contact-tabs {
   display: flex;
@@ -58,18 +73,25 @@
   flex-wrap: wrap;
 }
 .contact-tabs button {
-  border: 1px solid #c8d9d2;
-  background: #fff;
-  color: #27453b;
-  border-radius: 20px;
-  padding: 9px 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  min-height: var(--tap);
+  padding: 8px 16px;
   cursor: pointer;
-  font-weight: 650;
+  font-weight: 600;
+  transition:
+    background 150ms,
+    border-color 150ms;
+}
+.contact-tabs button:hover {
+  border-color: var(--accent);
 }
 .contact-tabs button[aria-pressed='true'] {
-  background: #174a3e;
-  color: white;
-  border-color: #174a3e;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
 }
 .contact-list {
   display: grid;
@@ -77,7 +99,7 @@
 }
 .contact-entry {
   padding: 14px 0;
-  border-bottom: 1px solid #dce5e1;
+  border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -119,7 +141,7 @@
 .booking-card hr {
   margin: 22px 0;
   border: 0;
-  border-top: 1px solid #d5e0dc;
+  border-top: 1px solid var(--border);
 }
 
 .patient-document {
@@ -127,7 +149,7 @@
 }
 .patient-document summary {
   cursor: pointer;
-  font-weight: 650;
+  font-weight: 600;
 }
 .patient-document form {
   display: grid;
@@ -136,8 +158,8 @@
 .phone-verification {
   display: grid;
   gap: 12px;
-  border: 1px solid var(--border, #c8d9d6);
-  border-radius: 12px;
+  border: 1px solid var(--border, var(--border));
+  border-radius: 14px;
   padding: 16px;
   margin: 12px 0;
   min-width: 0;

@@ -5,7 +5,7 @@ import { Button, Field } from '@dental/ui';
 import { api } from '../api';
 import { Empty, Feedback, money } from '../components/PracticeUI';
 import { Icon } from '../components/Icon';
-import { localDay } from '../practice';
+import { addDays, localDay } from '../practice';
 import { useMe } from '../session';
 import { downloadText, reportWorkbook } from './export';
 
@@ -84,6 +84,48 @@ function SiteTable({ rows }: { rows: SitePerformance[] }) {
   );
 }
 
+/** Barras dobles (verde y naranja) con la escala del valor más alto. */
+export function PairBars({
+  legend,
+  rows,
+  format = money,
+}: {
+  legend: [string, string];
+  rows: { label: string; a: number; b: number }[];
+  format?: (n: number) => string;
+}) {
+  const max = Math.max(1, ...rows.flatMap((r) => [r.a, r.b]));
+  return (
+    <>
+      <div className="ops-legend">
+        <span>{legend[0]}</span>
+        <span>{legend[1]}</span>
+      </div>
+      <div
+        className="ops-chart"
+        role="img"
+        aria-label={rows
+          .map((r) => `${r.label}: ${legend[0]} ${format(r.a)}, ${legend[1]} ${format(r.b)}`)
+          .join('; ')}
+      >
+        {rows.map((r) => (
+          <div
+            className="ops-bars"
+            key={r.label}
+            title={`${r.label} · ${legend[0]} ${format(r.a)} · ${legend[1]} ${format(r.b)}`}
+          >
+            <div>
+              <i style={{ height: (100 * r.a) / max + '%' }} />
+              <i style={{ height: (100 * r.b) / max + '%' }} />
+            </div>
+            <small>{r.label}</small>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function ManagementReport() {
   const { data: me } = useMe();
   const dates = usePeriod();
@@ -102,16 +144,19 @@ export function ManagementReport() {
       .filter((s) => s.movements)
       .sort((a, b) => b.income - b.expense - (a.income - a.expense)) ?? [];
   const periodPoints = clinic?.points ?? [];
-  const monthly = (Date.parse(to) - Date.parse(from)) / 86_400_000 > 40;
+  const span = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  const monthly = span > 40,
+    weekly = !monthly && span > 14;
   const buckets = new Map<string, { income: number; expense: number }>();
   for (const point of periodPoints) {
-    const key = monthly ? point.day.slice(0, 7) : point.day;
+    // Semana = lunes de esa semana, para que un día de pagos grandes no aplaste el resto.
+    const monday = addDays(point.day, -((new Date(point.day + 'T12:00:00Z').getUTCDay() + 6) % 7));
+    const key = monthly ? point.day.slice(0, 7) : weekly ? monday : point.day;
     const b = buckets.get(key) ?? { income: 0, expense: 0 };
     b.income += point.income;
     b.expense += point.expense;
     buckets.set(key, b);
   }
-  const max = Math.max(1, ...[...buckets.values()].flatMap((b) => [b.income, b.expense]));
   return (
     <div className="stack">
       <div className="card ops-filters">
@@ -158,32 +203,21 @@ export function ManagementReport() {
             <section className="card">
               <h2>Flujo de caja</h2>
               <p className="muted">
-                Ingresos y gastos por {monthly ? 'mes' : 'día'} con movimientos.
+                Ingresos y gastos por {monthly ? 'mes' : weekly ? 'semana' : 'día'} con movimientos.
               </p>
               {buckets.size ? (
-                <>
-                  <div className="ops-legend">
-                    <span>Ingresos</span>
-                    <span>Gastos</span>
-                  </div>
-                  <div className="ops-chart" aria-label="Gráfico de ingresos y gastos">
-                    {[...buckets.entries()].map(([d, b]) => (
-                      <div
-                        className="ops-bars"
-                        key={d}
-                        title={
-                          d + ' · Ingresos ' + money(b.income) + ' · Gastos ' + money(b.expense)
-                        }
-                      >
-                        <div>
-                          <i style={{ height: (100 * b.income) / max + '%' }} />
-                          <i style={{ height: (100 * b.expense) / max + '%' }} />
-                        </div>
-                        <small>{monthly ? d.slice(5) : d.slice(8)}</small>
-                      </div>
-                    ))}
-                  </div>
-                </>
+                <PairBars
+                  legend={['Ingresos', 'Gastos']}
+                  rows={[...buckets.entries()].map(([d, b]) => ({
+                    label: monthly
+                      ? d.slice(5)
+                      : weekly
+                        ? d.slice(8) + '/' + d.slice(5, 7)
+                        : d.slice(8),
+                    a: b.income,
+                    b: b.expense,
+                  }))}
+                />
               ) : (
                 <Empty
                   title="Todavía no hay movimientos"
@@ -229,6 +263,23 @@ export function ManagementReport() {
               </ul>
             </section>
           </div>
+          <div className="ops-report-grid">
+            <section className="card">
+              <h2>Caja por sede</h2>
+              <PairBars
+                legend={['Ingresos', 'Gastos']}
+                rows={clinic.sites.map((s) => ({ label: s.name, a: s.income, b: s.expense }))}
+              />
+            </section>
+            <section className="card">
+              <h2>Pacientes atendidos por sede</h2>
+              <PairBars
+                legend={['Atendidas', 'Inasistencias']}
+                format={String}
+                rows={clinic.sites.map((s) => ({ label: s.name, a: s.completed, b: s.missed }))}
+              />
+            </section>
+          </div>
           <section className="card">
             <h2>Desempeño por sede</h2>
             <SiteTable rows={clinic.sites} />
@@ -245,32 +296,42 @@ export function ManagementReport() {
               generales y los impuestos se revisan por separado.
             </p>
             {clinic.contribution.length ? (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Tratamiento</th>
-                      <th>Cobros</th>
-                      <th>Ingreso</th>
-                      <th>Costo directo</th>
-                      <th>Contribución</th>
-                      <th>Margen</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {clinic.contribution.map((t) => (
-                      <tr key={t.name}>
-                        <td>{t.name}</td>
-                        <td>{t.count}</td>
-                        <td>{money(t.income)}</td>
-                        <td>{money(t.cost)}</td>
-                        <td>{money(t.income - t.cost)}</td>
-                        <td>{margin(t.income, t.cost)}</td>
+              <>
+                <PairBars
+                  legend={['Ingreso', 'Costo directo']}
+                  rows={clinic.contribution.slice(0, 8).map((t) => ({
+                    label: t.name.split(' ')[0]!,
+                    a: t.income,
+                    b: t.cost,
+                  }))}
+                />
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Tratamiento</th>
+                        <th>Cobros</th>
+                        <th>Ingreso</th>
+                        <th>Costo directo</th>
+                        <th>Contribución</th>
+                        <th>Margen</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {clinic.contribution.map((t) => (
+                        <tr key={t.name}>
+                          <td>{t.name}</td>
+                          <td>{t.count}</td>
+                          <td>{money(t.income)}</td>
+                          <td>{money(t.cost)}</td>
+                          <td>{money(t.income - t.cost)}</td>
+                          <td>{margin(t.income, t.cost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <p className="note">
                 Para medir contribución, indica el tratamiento y su costo directo al registrar un

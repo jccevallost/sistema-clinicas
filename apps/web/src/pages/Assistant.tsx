@@ -27,8 +27,9 @@ export function Assistant() {
     queryFn: () => api<Patient[]>('/patients?limit=50'),
   });
   const today = localDay();
-  const name = (id: string | null) => {
-    const p = patients.data?.find((p) => p.id === id);
+  const name = (r: { patientId: string | null; patientName?: string }) => {
+    if (r.patientName) return r.patientName;
+    const p = patients.data?.find((p) => p.id === r.patientId);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
   const pending = (recalls.data ?? []).filter((r) => r.data.status === 'PENDING');
@@ -138,7 +139,7 @@ export function Assistant() {
                 </span>
                 <div>
                   <div className="row between">
-                    <h3>{name(r.patientId)}</h3>
+                    <h3>{name(r)}</h3>
                     <span className={`badge ${r.data.dueDate < today ? 'warning' : 'accent'}`}>
                       {r.data.dueDate < today ? 'Vencido' : 'Próximo'} · {dateLabel(r.data.dueDate)}
                     </span>
@@ -189,7 +190,7 @@ export function Assistant() {
                 <Icon name="clock" size={17} />
               </span>
               <div>
-                <h3>Confirmar con {name(a.patientId)}</h3>
+                <h3>Confirmar con {name(a)}</h3>
                 <p>
                   {a.data.reason} · {dateLabel(localDay(new Date(a.data.startsAt)))}
                 </p>

@@ -52,8 +52,9 @@ export function MyDay() {
     .sort((a, b) => a.data.startsAt.localeCompare(b.data.startsAt));
   const pending = recalls.data?.filter((r) => r.data.status === 'PENDING') ?? [];
   const completed = rows.filter((a) => a.data.status === 'COMPLETED').length;
-  const name = (id: string | null) => {
-    const p = patients.data?.find((p) => p.id === id);
+  const name = (r: { patientId: string | null; patientName?: string }) => {
+    if (r.patientName) return r.patientName;
+    const p = patients.data?.find((p) => p.id === r.patientId);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
   const inClinic = rows.filter((a) => ['CHECKED_IN', 'IN_CHAIR'].includes(a.data.status)).length;
@@ -98,8 +99,7 @@ export function MyDay() {
             <p>
               Siguiente:{' '}
               <strong>{timeLabel(next.data.startsAt, chairZone(next.data.chairId))}</strong>{' '}
-              <Link to={`/pacientes/${next.patientId}`}>{name(next.patientId)}</Link> ·{' '}
-              {next.data.reason}
+              <Link to={`/pacientes/${next.patientId}`}>{name(next)}</Link> · {next.data.reason}
             </p>
           ) : (
             <p>
@@ -209,7 +209,7 @@ export function MyDay() {
               </span>
               <span className="time-track" />
               <span className="avatar blue">
-                {name(a.patientId)
+                {name(a)
                   .split(' ')
                   .slice(0, 2)
                   .map((s) => s[0])
@@ -220,7 +220,7 @@ export function MyDay() {
                   to={`/pacientes/${a.patientId}`}
                   style={{ color: 'inherit', textDecoration: 'none' }}
                 >
-                  <strong>{name(a.patientId)}</strong>
+                  <strong>{name(a)}</strong>
                 </Link>
                 <small>
                   {a.data.reason} ·{' '}
@@ -253,7 +253,7 @@ export function MyDay() {
                   <Icon name="calendar" size={17} />
                 </span>
                 <div>
-                  <h3>{name(r.patientId)}</h3>
+                  <h3>{name(r)}</h3>
                   <p>
                     {r.data.reason} · {dateLabel(r.data.dueDate)}
                   </p>

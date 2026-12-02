@@ -28,8 +28,9 @@ export function Referrals({ patientId }: { patientId?: string }) {
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
   });
-  const name = (id: string | null) => {
-    const p = patients.data?.find((p) => p.id === id);
+  const name = (r: { patientId: string | null; patientName?: string }) => {
+    if (r.patientName) return r.patientName;
+    const p = patients.data?.find((p) => p.id === r.patientId);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
   return (
@@ -89,7 +90,7 @@ export function Referrals({ patientId }: { patientId?: string }) {
                   <tr key={r.id}>
                     <td>
                       <Link to={`/pacientes/${r.patientId}`}>
-                        <strong>{name(r.patientId)}</strong>
+                        <strong>{name(r)}</strong>
                       </Link>
                       <div className="muted">
                         {r.data.specialty} · {r.data.reason}
@@ -211,7 +212,7 @@ export function Referrals({ patientId }: { patientId?: string }) {
         >
           <div className="stack">
             <div>
-              <h3>{name(selected.patientId)}</h3>
+              <h3>{name(selected)}</h3>
               <p className="muted">{selected.data.reason}</p>
               <Status value={selected.data.status} />
             </div>
@@ -296,8 +297,9 @@ export function Traceability({ patientId }: { patientId?: string }) {
     queryKey: ['patients', 'all'],
     queryFn: () => api<Patient[]>('/patients?limit=50'),
   });
-  const name = (id: string | null) => {
-    const p = patients.data?.find((p) => p.id === id);
+  const name = (r: { patientId: string | null; patientName?: string }) => {
+    if (r.patientName) return r.patientName;
+    const p = patients.data?.find((p) => p.id === r.patientId);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente';
   };
   return (
@@ -342,14 +344,14 @@ export function Traceability({ patientId }: { patientId?: string }) {
               <tbody>
                 {list.data
                   .filter((r) =>
-                    `${r.data.lot} ${r.data.material} ${r.data.procedure} ${name(r.patientId)}`
+                    `${r.data.lot} ${r.data.material} ${r.data.procedure} ${name(r)}`
                       .toLowerCase()
                       .includes(search.toLowerCase()),
                   )
                   .map((r) => (
                     <tr key={r.id}>
                       <td>
-                        <strong>{name(r.patientId)}</strong>
+                        <strong>{name(r)}</strong>
                         <div className="muted">
                           {r.data.procedure}
                           {r.data.tooth ? ` · Pieza ${r.data.tooth}` : ''}

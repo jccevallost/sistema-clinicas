@@ -177,7 +177,12 @@ export function currentItem(path: string, search: string, items: Item[]) {
   const view = new URLSearchParams(search).get('view');
   const candidate = items.find((item) => item.to === path + (view ? '?view=' + view : ''));
   if (candidate) return candidate;
-  if (path === '/operaciones') return items.find((item) => item.to.startsWith('/operaciones?'));
+  // Sin ?view= la página abre Analítica, así que se marca Reportes antes que cualquier otra pestaña.
+  if (path === '/operaciones')
+    return (
+      items.find((item) => item.to === '/operaciones?view=report') ??
+      items.find((item) => item.to.startsWith('/operaciones?'))
+    );
   if (path.startsWith('/pacientes/')) return items.find((item) => item.to === '/pacientes');
   return items.find((item) => item.to === path);
 }

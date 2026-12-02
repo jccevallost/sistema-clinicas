@@ -16,6 +16,11 @@
   --ok-soft: #e9f6ef;
   --warning: #784914;
   --warning-soft: #fff4df;
+  --info: #1f4f86;
+  --info-soft: #e8f0fb;
+  --violet: #5b4a99;
+  --violet-soft: #f0edf9;
+  --placeholder: #6b7a8c;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -27,6 +32,32 @@
   --shadow-1: 0 2px 8px #152b4210;
   --shadow-2: 0 14px 32px #13263924;
   --tap: 40px;
+  /* Escala de texto por rol: 11 · 12 · 14 · 16 · 18 · 20 · 24 · 30 */
+  --fs-micro: 11px;
+  --fs-meta: 12px;
+  --fs-dense: 14px;
+  --fs-body: 16px;
+  --fs-title: 18px;
+  --fs-headline: 20px;
+  --fs-section: 24px;
+  --fs-metric: 30px;
+  /* Escala de movimiento (transitions.dev): se elige por uso, no por el número más cercano. */
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --ease-out: ease-out;
+  --ease-linear: linear;
+  --distance-micro: 4px;
+  --distance-small: 6px;
+  --distance-base: 8px;
+  --scale-large: 0.96;
+  --blur-small: 2px;
+  interpolate-size: allow-keywords;
   --font: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --heading: Manrope, var(--font);
 }
@@ -47,6 +78,11 @@
   --ok-soft: #234236;
   --warning: #ffcb91;
   --warning-soft: #48351e;
+  --info: #a9c8f0;
+  --info-soft: #1e3350;
+  --violet: #c9bdf2;
+  --violet-soft: #2e2848;
+  --placeholder: #8fa2b6;
   --shadow-1: 0 2px 8px #0004;
   --shadow-2: 0 14px 32px #0007;
 }
@@ -63,6 +99,18 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.5 var(--font);
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+/* Texto claro sobre fondo oscuro se ve más delgado: un poco más de aire entre letras y líneas. */
+:root[data-theme='dark'] body {
+  letter-spacing: 0.01em;
+  line-height: 1.55;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 :focus-visible {
   outline: 3px solid var(--accent);
@@ -143,7 +191,6 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-5);
-  box-shadow: var(--shadow-1);
 }
 .ui-card-header {
   display: flex;
@@ -187,8 +234,7 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ui-skeleton span,
-  .ui-spinner {
+  .ui-skeleton span {
     animation: none;
   }
 }

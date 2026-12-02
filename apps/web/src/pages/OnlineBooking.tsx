@@ -125,7 +125,8 @@ export function OnlineBooking() {
     [member, setMember] = useState(params.get('member') ?? '');
   const [chosen, setChosen] = useState(params.get('time') ?? ''),
     [moving, setMoving] = useState(false);
-  const [measureChat, setMeasureChat] = useState(false);
+  const [measureChat, setMeasureChat] = useState(false),
+    [site, setSite] = useState('');
   const chat = useMutation({
     mutationFn: () =>
       publicRequest<{ url: string }>(clinicId, '/chat', {
@@ -162,7 +163,11 @@ export function OnlineBooking() {
     retry: false,
   });
   const slots = (moving ? alternatives.data?.slots : info.data?.slots) ?? [],
-    filtered = slots.filter((s) => moving || !member || s.memberId === member);
+    filtered = slots.filter(
+      (s) => moving || ((!member || s.memberId === member) && (!site || s.site === site)),
+    ),
+    sites = [...new Set(slots.map((s) => s.site))],
+    zones = new Set(filtered.map((s) => s.timezone));
   const selected = filtered.find(
     (s) =>
       (s.chairId + s.startsAt === chosen || s.startsAt === chosen) &&
@@ -223,7 +228,7 @@ export function OnlineBooking() {
   });
   const availableDay = (
     <>
-      <div className="form-grid">
+      <div className="form-grid booking-filters">
         <Field label="Fecha de atención">
           <input
             type="date"
@@ -238,6 +243,22 @@ export function OnlineBooking() {
             }}
           />
         </Field>
+        {!moving && sites.length > 1 && (
+          <Field label="Sucursal">
+            <select
+              value={site}
+              onChange={(e) => {
+                setSite(e.target.value);
+                setChosen('');
+              }}
+            >
+              <option value="">Todas las sucursales</option>
+              {sites.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
         {!moving && (
           <Field label="Profesional">
             <select
@@ -259,7 +280,9 @@ export function OnlineBooking() {
           </Field>
         )}
       </div>
-      <p className="muted small">Horas locales de cada sucursal</p>
+      {zones.size > 1 && (
+        <p className="muted small">Cada horario está en la hora local de su sucursal.</p>
+      )}
       <div className="slot-picker">
         {filtered.map((s) => (
           <button
@@ -277,9 +300,7 @@ export function OnlineBooking() {
             <small>
               {s.doctor} · {s.minutes} min
             </small>
-            <small>
-              {s.site} · {s.timezone}
-            </small>
+            {(!site || sites.length < 2) && <small>{s.site}</small>}
           </button>
         ))}
       </div>
@@ -299,7 +320,7 @@ export function OnlineBooking() {
           <Icon name="tooth" size={28} />
         </span>
         <div>
-          <p className="eyebrow">{info.data?.name ?? 'Agenda de pacientes'}</p>
+          <p className="booking-clinic">{info.data?.name ?? 'Agenda de pacientes'}</p>
           <h1>{token ? 'Gestiona tu cita' : 'Reserva tu cita'}</h1>
         </div>
       </section>

@@ -6,6 +6,8 @@ import { api } from '../api';
 import { useMe } from '../session';
 import { Feedback, Empty, money, Modal } from '../components/PracticeUI';
 import { Icon } from '../components/Icon';
+import { PairBars } from '../operations/Report';
+import '../operations/operations.css';
 type Row = {
   platform: string;
   campaignId: string;
@@ -165,47 +167,54 @@ export function Marketing() {
         </div>
         <Feedback error={query.error} />
         {rows.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    'Campaña',
-                    'Inversión',
-                    'Chats únicos',
-                    'Citas',
-                    'Planes aceptados',
-                    'Valor aceptado',
-                    'Facturado',
-                    'Cobros',
-                    'Cobros / inversión',
-                  ].map((t) => (
-                    <th key={t}>{t}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.platform + r.campaignId}>
-                    <td>
-                      <strong>{r.name}</strong>
-                      <div className="muted small">
-                        {r.platform} · {r.campaignId}
-                      </div>
-                    </td>
-                    <td>{r.expenseDays ? money(r.spend) : 'Sin registro'}</td>
-                    <td>{r.chats}</td>
-                    <td>{r.bookings}</td>
-                    <td>{r.accepted}</td>
-                    <td>{money(r.closed)}</td>
-                    <td>{money(r.invoiced)}</td>
-                    <td>{money(r.collected)}</td>
-                    <td>{r.spend ? (r.collected / r.spend).toFixed(2) + '×' : '—'}</td>
+          <>
+            <h3>Recuperación de la inversión</h3>
+            <PairBars
+              legend={['Cobrado', 'Inversión']}
+              rows={rows.map((r) => ({ label: r.name.split(' ')[0]!, a: r.collected, b: r.spend }))}
+            />
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      'Campaña',
+                      'Inversión',
+                      'Chats únicos',
+                      'Citas',
+                      'Planes aceptados',
+                      'Valor aceptado',
+                      'Facturado',
+                      'Cobros',
+                      'Cobros / inversión',
+                    ].map((t) => (
+                      <th key={t}>{t}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.platform + r.campaignId}>
+                      <td>
+                        <strong>{r.name}</strong>
+                        <div className="muted small">
+                          {r.platform} · {r.campaignId}
+                        </div>
+                      </td>
+                      <td>{r.expenseDays ? money(r.spend) : 'Sin registro'}</td>
+                      <td>{r.chats}</td>
+                      <td>{r.bookings}</td>
+                      <td>{r.accepted}</td>
+                      <td>{money(r.closed)}</td>
+                      <td>{money(r.invoiced)}</td>
+                      <td>{money(r.collected)}</td>
+                      <td>{r.spend ? (r.collected / r.spend).toFixed(2) + '×' : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           !query.isFetching && (
             <Empty

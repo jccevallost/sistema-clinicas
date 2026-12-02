@@ -15,7 +15,7 @@
 }
 .appointment-availability h3 {
   margin: 0 0 var(--space-2);
-  font-size: 1rem;
+  font-size: var(--fs-body);
 }
 .date-calendar {
   border-radius: var(--radius);
@@ -36,7 +36,7 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
   text-align: center;
-  font-size: 0.78rem;
+  font-size: var(--fs-meta);
 }
 .date-days span {
   padding: var(--space-1) 0;
@@ -46,7 +46,7 @@
   border: 0;
   border-radius: 8px;
   color: var(--text);
-  font-weight: 650;
+  font-weight: 600;
   background: var(--surface-alt);
   min-height: 36px;
   padding: 0;
@@ -71,11 +71,11 @@
 }
 .time-grid button {
   min-height: var(--tap);
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--ok), transparent 66%);
   background: var(--ok-soft);
   color: var(--ok);
-  font-weight: 750;
+  font-weight: 700;
 }
 .time-grid button[aria-pressed='true'] {
   border: 2px solid var(--accent);
@@ -94,7 +94,7 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--fs-dense);
   margin-bottom: var(--space-2);
 }
 .availability-legend span {
@@ -105,7 +105,7 @@
 .availability-legend i {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--ok);
 }
 .availability-legend span + span i {
@@ -168,17 +168,17 @@
   padding: var(--space-2) 0;
   background: var(--surface-alt);
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-meta);
 }
 .agenda-week button strong {
   color: var(--text);
-  font-size: 1.08rem;
+  font-size: var(--fs-title);
 }
 .agenda-week button[aria-pressed='true'] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
-  font-weight: 750;
+  font-weight: 700;
 }
 .agenda-week button[aria-pressed='true'] strong {
   color: var(--accent);
@@ -189,7 +189,7 @@
     padding-inline: var(--space-2);
   }
   .agenda-week button small {
-    font-size: 0.58rem;
+    font-size: var(--fs-micro);
   }
 }
 .appointment-picker .form-footer {
@@ -201,7 +201,7 @@
 }
 .appointment-picker .form-footer > span {
   margin-right: auto;
-  font-size: 0.84rem;
+  font-size: var(--fs-dense);
 }
 @media (min-width: 768px) {
   .time-grid {
@@ -210,6 +210,17 @@
   }
   .time-grid button {
     min-height: 36px;
-    font-size: 0.85rem;
+    font-size: var(--fs-dense);
+  }
+}
+/* En móvil la barra de la agenda ocupa dos filas: fecha arriba, filtro y vista abajo. */
+@media (max-width: 760px) {
+  .table-card .table-toolbar > .row {
+    width: 100%;
+    gap: var(--space-2);
+  }
+  .table-card .table-toolbar > .row > select {
+    flex: 1;
+    min-width: 0;
   }
 }

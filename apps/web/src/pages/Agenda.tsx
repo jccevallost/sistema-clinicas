@@ -415,8 +415,9 @@ export function Agenda() {
     return [Math.max(0, minute(h.start)), Math.min(660, minute(h.end))];
   };
   const week = addDays(day, -((new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7));
-  const patientName = (id: string | null) => {
-    const p = patients.data?.find((p) => p.id === id);
+  const patientName = (r: { patientId: string | null; patientName?: string }) => {
+    if (r.patientName) return r.patientName;
+    const p = patients.data?.find((p) => p.id === r.patientId);
     return p ? `${p.firstName} ${p.lastName}` : 'Paciente asignado';
   };
   const close = (savedDay?: string) => {
@@ -628,7 +629,7 @@ export function Agenda() {
                             className={`schedule-event status-${a.data.status.toLowerCase()}`}
                             data-compact={a.data.minutes < 30 ? 'true' : undefined}
                             aria-label={
-                              patientName(a.patientId) +
+                              patientName(a) +
                               ' · ' +
                               timeLabel(a.data.startsAt, zone(a.data.chairId)) +
                               ' · ' +
@@ -641,7 +642,7 @@ export function Agenda() {
                               setSelected(a);
                             }}
                           >
-                            <strong>{patientName(a.patientId)}</strong>
+                            <strong>{patientName(a)}</strong>
                             <small>
                               {timeLabel(a.data.startsAt, zone(a.data.chairId))} · {a.data.reason}
                             </small>
@@ -663,7 +664,7 @@ export function Agenda() {
                 </span>
                 <span className="time-track" />
                 <div className="details">
-                  <strong>{patientName(a.patientId)}</strong>
+                  <strong>{patientName(a)}</strong>
                   <small>
                     {a.data.reason} ·{' '}
                     {resources.data?.doctors.find((d) => d.id === a.memberId)?.user.fullName}
@@ -672,7 +673,7 @@ export function Agenda() {
                 <Status value={a.data.status} />
                 <button
                   className="icon-button"
-                  aria-label={`Abrir cita de ${patientName(a.patientId)}`}
+                  aria-label={`Abrir cita de ${patientName(a)}`}
                   onClick={() => {
                     save.reset();
                     setSelected(a);
@@ -744,7 +745,7 @@ export function Agenda() {
         <Modal title="Detalle de la cita" onClose={() => setSelected(null)}>
           <div className="stack">
             <div>
-              <h3>{patientName(selected.patientId)}</h3>
+              <h3>{patientName(selected)}</h3>
               <p className="muted">{selected.data.reason}</p>
               <Status value={selected.data.status} />
             </div>

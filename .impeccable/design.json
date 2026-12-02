@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T13:00:00Z",
+  "title": "Design System: Sistema Clínicas",
+  "extensions": {
+    "colorMeta": {
+      "clinic-teal": {
+        "role": "primary",
+        "displayName": "Verde clínico",
+        "canonical": "#176b62",
+        "tonalRamp": [
+          "#0b2f2b",
+          "#11463f",
+          "#176b62",
+          "#2f8a7f",
+          "#5fae9f",
+          "#99d7cc",
+          "#cfeae4",
+          "#e6f2ef"
+        ]
+      },
+      "clinic-teal-soft": {
+        "role": "primary",
+        "displayName": "Verde clínico suave",
+        "canonical": "#e6f2ef"
+      },
+      "ink-navy": {
+        "role": "neutral",
+        "displayName": "Tinta azul marino",
+        "canonical": "#172b3e",
+        "tonalRamp": [
+          "#0d1925",
+          "#172b3e",
+          "#2a4157",
+          "#526479",
+          "#7a8b9b",
+          "#a9b6c3",
+          "#dce4ed",
+          "#f2f5f8"
+        ]
+      },
+      "slate-muted": {
+        "role": "neutral",
+        "displayName": "Pizarra",
+        "canonical": "#526479"
+      },
+      "mist-background": {
+        "role": "neutral",
+        "displayName": "Gris niebla",
+        "canonical": "#f2f5f8"
+      },
+      "surface-white": {
+        "role": "neutral",
+        "displayName": "Blanco superficie",
+        "canonical": "#ffffff"
+      },
+      "surface-alt": {
+        "role": "neutral",
+        "displayName": "Superficie alterna",
+        "canonical": "#f8fafc"
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Línea fina",
+        "canonical": "#dce4ed"
+      },
+      "danger-crimson": {
+        "role": "status",
+        "displayName": "Carmesí",
+        "canonical": "#a52238"
+      },
+      "ok-forest": {
+        "role": "status",
+        "displayName": "Bosque",
+        "canonical": "#176445"
+      },
+      "warning-amber": {
+        "role": "status",
+        "displayName": "Ámbar",
+        "canonical": "#784914"
+      },
+      "in-chair-blue": {
+        "role": "status",
+        "displayName": "Azul en sillón",
+        "canonical": "#1f4f86"
+      },
+      "chart-income": {
+        "role": "data",
+        "displayName": "Ingreso",
+        "canonical": "#18836e"
+      },
+      "chart-expense": {
+        "role": "data",
+        "displayName": "Gasto",
+        "canonical": "#c56b32"
+      }
+    },
+    "darkTheme": {
+      "selector": ":root[data-theme='dark']",
+      "bg": "#101a26",
+      "surface": "#182635",
+      "surface-alt": "#202f40",
+      "text": "#f0f5fb",
+      "muted": "#b1c2d3",
+      "border": "#395067",
+      "accent": "#99d7cc",
+      "accent-text": "#11241f",
+      "accent-soft": "#224239"
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Un título por página."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Título de tarjeta y sección."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Subtítulos dentro de tarjetas y formularios."
+      },
+      "metric": {
+        "displayName": "Metric",
+        "purpose": "Cifra grande de tarjetas de indicadores."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texto base."
+      },
+      "body-dense": {
+        "displayName": "Body dense",
+        "purpose": "Botones, campos, menú, tablas, chips."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Antetítulos y grupos del menú."
+      }
+    },
+    "shadows": [
+      {
+        "name": "reposo",
+        "value": "0 2px 8px #152b4210",
+        "purpose": "Botón principal y perilla del interruptor; las tarjetas no llevan sombra."
+      },
+      {
+        "name": "flotante",
+        "value": "0 14px 32px #13263924",
+        "purpose": "Modales, desplegables y paneles flotantes."
+      }
+    ],
+    "focus": {
+      "value": "outline: 3px solid var(--accent); outline-offset: 2px"
+    },
+    "motion": [
+      {
+        "name": "state",
+        "value": "150ms ease",
+        "purpose": "Color de botones, chips y enlaces."
+      },
+      {
+        "name": "toggle",
+        "value": "180ms ease",
+        "purpose": "Interruptor."
+      },
+      {
+        "name": "page-in",
+        "value": "200ms ease-out",
+        "purpose": "Entrada de página."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "680px"
+      },
+      {
+        "name": "tablet",
+        "value": "760px"
+      },
+      {
+        "name": "laptop",
+        "value": "1020px"
+      },
+      {
+        "name": "desktop",
+        "value": "1200px"
+      },
+      {
+        "name": "wide",
+        "value": "1500px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de la tarjeta o página.",
+      "html": "<button class=\"ds-btn\">Guardar consulta</button>",
+      "css": ".ds-btn{min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid var(--accent,#176b62);background:var(--accent,#176b62);color:var(--accent-text,#fff);font:600 14px/1.4 'DM Sans',system-ui,sans-serif;box-shadow:0 2px 8px #152b4210;cursor:pointer;transition:background 150ms,color 150ms,border-color 150ms}.ds-btn:hover{filter:brightness(.96)}.ds-btn:focus-visible{outline:3px solid var(--accent,#176b62);outline-offset:2px}"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción alternativa junto al principal.",
+      "html": "<button class=\"ds-btn-2\">Cancelar</button>",
+      "css": ".ds-btn-2{min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid var(--border,#dce4ed);background:var(--surface,#fff);color:var(--text,#172b3e);font:600 14px/1.4 'DM Sans',system-ui,sans-serif;cursor:pointer;transition:border-color 150ms}.ds-btn-2:hover{filter:brightness(.96)}.ds-btn-2:focus-visible{outline:3px solid var(--accent,#176b62);outline-offset:2px}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Elegir una opción sin escribir.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\" aria-pressed=\"false\">30 min</button><button class=\"ds-chip\" aria-pressed=\"true\">45 min</button></div>",
+      "css": ".ds-chips{display:flex;gap:8px}.ds-chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--border,#dce4ed);background:var(--surface,#fff);color:var(--text,#172b3e);font:650 14px 'DM Sans',system-ui,sans-serif;cursor:pointer;transition:background 150ms,border-color 150ms,color 150ms}.ds-chip:hover{border-color:var(--accent,#176b62)}.ds-chip[aria-pressed=true]{background:var(--accent,#176b62);border-color:var(--accent,#176b62);color:var(--accent-text,#fff)}.ds-chip:focus-visible{outline:3px solid var(--accent,#176b62);outline-offset:2px}"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo con etiqueta encima.",
+      "html": "<label class=\"ds-field\"><span>Cédula</span><input placeholder=\"1712345678\"></label>",
+      "css": ".ds-field{display:grid;gap:7px;font:14px 'DM Sans',system-ui,sans-serif}.ds-field span{font-weight:500;color:#4a5d71}.ds-field input{min-height:44px;padding:10px 12px;border:1px solid #dce4eb;border-radius:8px;background:var(--surface,#fff);color:var(--text,#172b3e);font:16px 'DM Sans',system-ui,sans-serif}.ds-field input::placeholder{color:#95a2b2}.ds-field input:focus-visible{outline:3px solid var(--accent,#176b62);outline-offset:2px}"
+    },
+    {
+      "name": "Tarjeta",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Agrupa una sola tarea.",
+      "html": "<section class=\"ds-card\"><h2>Próximas citas</h2><p>3 pacientes esta mañana</p></section>",
+      "css": ".ds-card{background:var(--surface,#fff);border:1px solid var(--border,#dce4ed);border-radius:14px;padding:24px;font:16px/1.5 'DM Sans',system-ui,sans-serif;color:var(--text,#172b3e)}.ds-card h2{margin:0 0 14px;font:750 20px/1.3 Manrope,'DM Sans',sans-serif;letter-spacing:-.04em}.ds-card p{margin:0;color:var(--muted,#526479);font-size:14px}"
+    },
+    {
+      "name": "Menú lateral",
+      "kind": "nav",
+      "refersTo": "nav-link-active",
+      "description": "Enlaces agrupados por rol.",
+      "html": "<nav class=\"ds-nav\"><small>CONSULTA</small><a href=\"#\" aria-current=\"page\">Mi día</a><a href=\"#\">Agenda</a><a href=\"#\">Pacientes</a></nav>",
+      "css": ".ds-nav{display:grid;width:232px;padding:8px;background:var(--surface,#fff);font:14px 'DM Sans',system-ui,sans-serif}.ds-nav small{font-size:10px;letter-spacing:.14em;font-weight:700;color:#738196;margin:12px 14px 9px}.ds-nav a{display:flex;align-items:center;min-height:44px;padding:9px 13px;border-radius:8px;color:#617086;font-weight:500;text-decoration:none;transition:background .15s}.ds-nav a:hover{background:#f1f7f6;color:var(--accent,#176b62)}.ds-nav a[aria-current=page]{background:#e9f3f0;color:#176b62;font-weight:700}.ds-nav a:focus-visible{outline:3px solid var(--accent,#176b62);outline-offset:2px}"
+    },
+    {
+      "name": "Insignia de estado",
+      "kind": "custom",
+      "refersTo": "badge",
+      "description": "Estado con fondo suave.",
+      "html": "<span class=\"ds-badge ok\">Pagado</span> <span class=\"ds-badge warn\">Por reponer</span> <span class=\"ds-badge bad\">Agotado</span>",
+      "css": ".ds-badge{display:inline-flex;padding:4px 9px;border-radius:6px;font:600 11px 'DM Sans',system-ui,sans-serif;background:#f0f2f5;color:#657389}.ds-badge.ok{background:#e9f5ed;color:#27774e}.ds-badge.warn{background:#fff4e4;color:#996d28}.ds-badge.bad{background:#fbecee;color:#ad3f55}"
+    },
+    {
+      "name": "Cita en agenda",
+      "kind": "custom",
+      "refersTo": "agenda-event",
+      "description": "Bloque de cita con filete de estado.",
+      "html": "<div class=\"ds-ev conf\">09:00 · Limpieza</div><div class=\"ds-ev chair\">09:45 · Endodoncia</div><div class=\"ds-ev sched\">10:30 · Control</div>",
+      "css": ".ds-ev{margin:4px 0;padding:8px 10px;border-radius:8px;border:1px solid;font:600 13px 'DM Sans',system-ui,sans-serif;transition:transform 150ms,box-shadow 150ms}.ds-ev:hover{transform:translateY(-1px);box-shadow:0 2px 8px #152b4210}.ds-ev.conf{background:var(--ok-soft,#e9f6ef);border-color:#17644573;color:var(--ok,#176445)}.ds-ev.chair{background:var(--info-soft,#e8f0fb);border-color:var(--info,#1f4f86);color:var(--info,#1f4f86)}.ds-ev.sched{background:var(--surface,#fff);border-style:dashed;border-color:var(--warning,#784914);color:var(--warning,#784914)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "El consultorio sereno",
+    "overview": "El panel se siente como un consultorio bien llevado: limpio, tranquilo y ordenado. Transmite confianza sin hacer ruido. Un único verde azulado clínico guía la acción sobre un fondo gris niebla. Las tarjetas son blancas, con un borde fino y una sombra apenas perceptible. Nada compite por la atención del odontólogo entre paciente y paciente. La densidad es media. Los datos se leen de un vistazo y los toques tienen tamaño de dedo (40 px en escritorio, 44 px en móvil), porque el panel se usa con prisa y a veces con guantes. Para elegir se prefieren chips, selectores e interruptores antes que escribir. El color de estado (confirmado, en sillón, no asistió) informa; nunca decora. El sistema rechaza las pantallas cargadas (mucho texto, muchas cajas, demasiadas opciones a la vez) y los colores chillones (degradados llamativos, neón, muchos acentos a la vez).",
+    "keyCharacteristics": [
+      "Un acento: verde azulado clínico, con su versión suave para fondos activos.",
+      "Superficies blancas sobre gris niebla, bordes finos y una sombra mínima.",
+      "Titulares en Manrope, compactos y firmes; texto en DM Sans, cálido y legible.",
+      "Formas suaves: esquinas redondeadas en todo y chips en píldora.",
+      "Tema claro y oscuro con los mismos roles."
+    ],
+    "rules": [
+      {
+        "name": "The One Voice Rule",
+        "body": "Solo el verde clínico invita a actuar. Los colores de estado nunca se usan como botones ni como decoración.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Status Rule",
+        "body": "Los estados se muestran con un fondo suave y texto oscuro del mismo tono, nunca con un relleno saturado. El carmesí lleno se reserva para el botón de borrar.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Families Rule",
+        "body": "Manrope solo para títulos y cifras; DM Sans para todo lo demás. No se agrega una tercera familia.",
+        "section": "typography"
+      },
+      {
+        "name": "The Breathing Room Rule",
+        "body": "Antes de agregar una caja, se quita una. Una tarjeta agrupa una sola tarea; lo secundario va en pestañas o en un desplegable.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Nada pasa de la sombra de reposo salvo lo que flota encima del contenido. Al pasar el mouse, una cita de la agenda sube 1 px; nada más se mueve.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do usar el verde clínico (#176b62) como único color de acción, y su versión suave para lo activo o seleccionado.",
+      "Do mantener los toques en 40px como mínimo (44px en móvil) y el anillo de foco de 3px visible en todo.",
+      "Do elegir con chips, selectores e interruptores antes que con texto libre.",
+      "Do tomar los colores de los tokens (`--accent`, `--ok-soft`, `--danger`…) para que funcionen en tema claro y oscuro.",
+      "Do respetar la escala de esquinas: 6, 8, 10, 14 y 18px, más píldora."
+    ],
+    "donts": [
+      "Don't cargar las pantallas: no se apila texto de ayuda, cajas dentro de cajas ni opciones que la tarea no necesita.",
+      "Don't usar colores chillones: ni degradados llamativos, ni neón, ni varios acentos a la vez.",
+      "Don't usar colores de estado como decoración o como botón.",
+      "Don't escribir colores fijos nuevos en el CSS: ya hay valores sueltos (insignias, menú, íconos de indicador) que no cambian en tema oscuro; lo nuevo usa tokens.",
+      "Don't escribir el nombre de una clínica en la interfaz; la marca New Era aparece solo en el inicio de sesión y en \"Acerca de\".",
+      "Don't poner franjas de color en un solo lado de una caja ni antetítulos sobre los encabezados.",
+      "Don't mostrar a pacientes datos técnicos como zonas horarias IANA."
+    ]
+  }
+}

@@ -49,9 +49,7 @@ test('consulta cifrada sin red, recarga, conflicto de agenda y sincronización s
   });
   expect(occupied.ok()).toBe(true);
   await page.goto('/consulta-rapida');
-  await page
-    .getByText('Preparar este dispositivo para atender sin conexión', { exact: true })
-    .click();
+  await page.getByText('Usar sin internet', { exact: true }).click();
   await page.getByLabel('Crear frase local').fill(phrase);
   await page.getByLabel('Contraseña de la cuenta').fill(fx.password);
   await page.getByRole('button', { name: 'Activar modo sin conexión' }).click();
@@ -75,9 +73,9 @@ test('consulta cifrada sin red, recarga, conflicto de agenda y sincronización s
   await page
     .getByLabel('Evolución clínica')
     .fill('Control guardado con el dispositivo desconectado.');
-  await page.getByLabel('Preparar presupuesto', { exact: true }).check();
-  await page.getByLabel('Tratamiento presupuestado').selectOption('LIM-F');
-  await page.getByLabel('Agendar próxima cita').check();
+  await page.getByRole('button', { name: 'Presupuesto', exact: true }).click();
+  await page.getByLabel('Agregar tratamiento').selectOption('LIM-F');
+  await page.getByRole('button', { name: 'Próxima cita', exact: true }).click();
   await page
     .getByRole('combobox', { name: 'Profesional', exact: true })
     .selectOption(server.memberId);
@@ -94,7 +92,7 @@ test('consulta cifrada sin red, recarga, conflicto de agenda y sincronización s
   await page
     .getByLabel('Evolución clínica')
     .fill('Evolución que se enviará sin la cita en conflicto.');
-  await page.getByLabel('Agendar próxima cita').check();
+  await page.getByRole('button', { name: 'Próxima cita', exact: true }).click();
   await page
     .getByRole('combobox', { name: 'Profesional', exact: true })
     .selectOption(server.memberId);

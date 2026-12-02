@@ -34,7 +34,7 @@
   padding-left: 1rem;
 }
 .facial-finding {
-  border-bottom: 1px solid #e2e9e5;
+  border-bottom: 1px solid var(--border);
   padding: 0.65rem 0;
 }
 .facial-finding p {
@@ -47,7 +47,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
-  border-top: 1px solid #e2e9e5;
+  border-top: 1px solid var(--border);
   padding: 1rem 0;
 }
 .clinical-archive-row small,
@@ -60,7 +60,7 @@
   overflow-wrap: anywhere;
 }
 .clinical-archive-row details {
-  font-size: 0.875rem;
+  font-size: var(--fs-dense);
   color: var(--muted);
 }
 .clinical-photo {
@@ -75,12 +75,12 @@
   background: #eef3ef;
 }
 .clinical-photo figcaption {
-  font-weight: 650;
+  font-weight: 600;
   margin: 0.5rem 0;
 }
 .smile-option {
   margin-top: 1.5rem;
-  border-top: 1px solid #e2e9e5;
+  border-top: 1px solid var(--border);
   padding-top: 1rem;
 }
 .consent-check {
@@ -99,8 +99,8 @@
 }
 
 .smile-preview {
-  border: 1px solid #d5e0da;
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
   padding: 1rem;
   margin: 0.75rem 0 1.2rem;
 }
