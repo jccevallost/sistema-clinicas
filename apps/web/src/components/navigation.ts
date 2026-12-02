@@ -24,6 +24,12 @@ export const groups: { name: string; items: Item[] }[] = [
       },
       { to: '/consulta-rapida', label: 'Consulta rápida', icon: 'tooth', kind: 'quick' },
       {
+        to: '/simulador-sonrisa',
+        label: 'Simulador de sonrisa',
+        icon: 'spark',
+        permission: 'patient:read_clinical',
+      },
+      {
         to: '/interconsultas',
         label: 'Interconsultas',
         icon: 'referral',

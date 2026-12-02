@@ -1,0 +1,156 @@
+.o3d {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.o3d-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+.o3d-views,
+.o3d-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.o3d-options select {
+  max-width: 260px;
+}
+.o3d-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  /* Fondo de estudio: más claro al centro, donde están las piezas. */
+  background: radial-gradient(
+    120% 90% at 50% 45%,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--surface-alt) 70%, var(--bg)) 100%
+  );
+  touch-action: none;
+}
+.o3d-stage {
+  height: var(--o3d-h, 420px);
+  max-height: 70vh;
+}
+@media (max-width: 680px) {
+  .o3d-stage {
+    height: min(var(--o3d-h, 420px), 78vw);
+  }
+}
+.o3d-stage canvas {
+  display: block;
+}
+.o3d-labels {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+.o3d-labels:active {
+  cursor: grabbing;
+}
+.o3d-number {
+  pointer-events: none;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+.o3d-tag {
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: var(--fs-meta);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag) 55%, transparent);
+  border-radius: 6px;
+  padding: 2px 7px;
+  box-shadow: 0 2px 8px #152b4214;
+  display: inline-block;
+  transform: translateY(calc(-14px + var(--dy, 0px)));
+}
+.o3d-anchor {
+  pointer-events: none;
+}
+.o3d-tag b {
+  color: var(--tag);
+  font-variant-numeric: tabular-nums;
+  margin-right: 2px;
+}
+.o3d-tag[data-planned='true'] {
+  border-style: dashed;
+}
+.o3d-info {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 2;
+  display: grid;
+  gap: 3px;
+  max-width: min(320px, calc(100% - 24px));
+  padding: var(--space-2) var(--space-3);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: var(--fs-dense);
+  pointer-events: none;
+  animation: t-message-in var(--duration-quick) var(--ease-out);
+}
+.o3d-info span,
+.o3d-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.o3d-info i,
+.o3d-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tag, var(--muted));
+}
+.o3d-info i[data-state='PLANNED'],
+.o3d-legend i[data-state='PLANNED'] {
+  background: transparent;
+  border: 2px solid var(--tag, var(--muted));
+}
+.o3d-hint {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  pointer-events: none;
+}
+.o3d-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.o3d-legend-states {
+  margin-left: auto;
+}
+@media (max-width: 680px) {
+  .o3d-hint {
+    display: none;
+  }
+  .o3d-legend-states {
+    margin-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .o3d-info {
+    animation: none;
+  }
+}

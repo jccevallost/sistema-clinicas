@@ -1,9 +1,12 @@
-import { useState } from 'react';
-import { Button, Field } from '@dental/ui';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { Button, Field, Skeleton } from '@dental/ui';
 import { DENTAL_CONDITIONS, type PracticeData, type PracticeRecord } from '@dental/shared';
 import { can, useMe, fmtDate } from '../session';
 import { Icon } from './Icon';
 import { Empty, Feedback, useRecords, useSave } from './PracticeUI';
+import { CONDITION_COLORS } from '../odontogram3d/marks';
+import { marksAt, type Visit } from '../odontogram3d/history';
+import { ChartHistory, useChartHistory } from './ChartHistory';
 const permanent = [
   [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28],
   [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38],
@@ -12,16 +15,10 @@ const primary = [
   [55, 54, 53, 52, 51, 61, 62, 63, 64, 65],
   [85, 84, 83, 82, 81, 71, 72, 73, 74, 75],
 ];
-const colors = {
-  CARIES: '#c95b67',
-  RESTORATION: '#628dbc',
-  MISSING: '#b6bfca',
-  CROWN: '#b69657',
-  EXTRACTION: '#8f2d3c',
-  SEALANT: '#72a896',
-  FRACTURE: '#d9822b',
-  IMPLANT: '#8b79ba',
-};
+// Mismos colores que el modelo 3D; la endodoncia solo existe en 3D (conductos).
+const { ENDO: _endo, ...colors } = CONDITION_COLORS;
+// El visor 3D (three.js) se descarga solo cuando alguien lo abre.
+const Odontogram3D = lazy(() => import('../odontogram3d/Odontogram3D'));
 function ToothDrawing({
   tooth,
   marks,
@@ -122,11 +119,48 @@ export function DentalChart({ patientId }: { patientId: string }) {
   const [surface, setSurface] = useState<PracticeData['DENTAL']['surface']>('O');
   const [condition, setCondition] = useState<PracticeData['DENTAL']['condition']>('CARIES');
   const [state, setState] = useState<PracticeData['DENTAL']['state']>('PLANNED');
-  const marks = useRecords('DENTAL', patientId);
+  const current = useRecords('DENTAL', patientId);
+  const endo = useRecords('ENDO', patientId);
+  const history = useChartHistory(patientId);
+  const [picked, setPicked] = useState<Visit | null>(null);
+  // Al elegir una consulta pasada, el esquema y el 3D muestran cómo quedó la boca ese día.
+  const marks = useMemo(
+    () =>
+      picked
+        ? {
+            ...current,
+            data: [...picked.dental.entries()].map(
+              ([id, data]) => ({ id, data }) as unknown as PracticeRecord<'DENTAL'>,
+            ),
+          }
+        : current,
+    [picked, current],
+  );
   const save = useSave('DENTAL');
   const write = can(me, 'clinical:write');
   const rows = child ? primary : permanent;
   const toothMarks = marks.data?.filter((m) => m.data.tooth === selected) ?? [];
+  const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  const marks3d = useMemo(
+    () =>
+      picked
+        ? marksAt(picked)
+        : [
+            ...(current.data ?? []).map((m) => ({
+              tooth: m.data.tooth,
+              condition: m.data.condition,
+              state: m.data.state,
+              surface: m.data.surface,
+            })),
+            ...(endo.data ?? []).map((e) => ({
+              tooth: e.data.tooth,
+              condition: 'ENDO' as const,
+              state: (e.data.stage === 'CONTROL' ? 'COMPLETED' : 'PLANNED') as
+                'COMPLETED' | 'PLANNED',
+            })),
+          ],
+    [picked, current.data, endo.data],
+  );
   return (
     <div className="stack">
       <section className="card">
@@ -154,151 +188,180 @@ export function DentalChart({ patientId }: { patientId: string }) {
             >
               Temporal · 20
             </button>
+            <button className={mode === '2d' ? 'active' : ''} onClick={() => setMode('2d')}>
+              Esquema
+            </button>
+            <button className={mode === '3d' ? 'active' : ''} onClick={() => setMode('3d')}>
+              Vista 3D
+            </button>
           </div>
         </div>
+        <ChartHistory visits={history.visits} picked={picked} onPick={setPicked} />
         <div className="chart-layout">
-          <div>
-            <div className="odontogram">
-              <div className="tooth-map-title">
-                DERECHA DEL PACIENTE · MAXILAR SUPERIOR · IZQUIERDA
+          {mode === '3d' ? (
+            <Suspense fallback={<Skeleton label="Cargando vista 3D" rows={4} />}>
+              <Odontogram3D
+                marks={marks3d}
+                dentition={child ? 'primary' : 'permanent'}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            </Suspense>
+          ) : (
+            <div>
+              <div className="odontogram">
+                <div className="tooth-map-title">
+                  DERECHA DEL PACIENTE · MAXILAR SUPERIOR · IZQUIERDA
+                </div>
+                {rows.map((row, i) => (
+                  <div key={i}>
+                    <div className={`tooth-row ${child ? 'pediatric' : ''}`}>
+                      {row.map((t) => (
+                        <button
+                          className={`tooth-button ${t === selected ? 'selected' : ''}`}
+                          aria-label={`Pieza ${t}`}
+                          aria-pressed={t === selected}
+                          onClick={() => setSelected(t)}
+                          key={t}
+                        >
+                          {i === 0 && <span>{t}</span>}
+                          <ToothDrawing
+                            tooth={t}
+                            lower={i === 1}
+                            marks={marks.data?.filter((m) => m.data.tooth === t) ?? []}
+                          />
+                          {i === 1 && <span>{t}</span>}
+                        </button>
+                      ))}
+                    </div>
+                    {i === 0 && (
+                      <div style={{ borderTop: '1px dashed #dfe6eb', margin: '14px 0' }} />
+                    )}
+                  </div>
+                ))}
+                <div className="tooth-map-title">MAXILAR INFERIOR</div>
               </div>
-              {rows.map((row, i) => (
-                <div key={i}>
-                  <div className={`tooth-row ${child ? 'pediatric' : ''}`}>
-                    {row.map((t) => (
-                      <button
-                        className={`tooth-button ${t === selected ? 'selected' : ''}`}
-                        aria-label={`Pieza ${t}`}
-                        aria-pressed={t === selected}
-                        onClick={() => setSelected(t)}
-                        key={t}
-                      >
-                        {i === 0 && <span>{t}</span>}
-                        <ToothDrawing
-                          tooth={t}
-                          lower={i === 1}
-                          marks={marks.data?.filter((m) => m.data.tooth === t) ?? []}
-                        />
-                        {i === 1 && <span>{t}</span>}
-                      </button>
-                    ))}
-                  </div>
-                  {i === 0 && <div style={{ borderTop: '1px dashed #dfe6eb', margin: '14px 0' }} />}
-                </div>
-              ))}
-              <div className="tooth-map-title">MAXILAR INFERIOR</div>
+              <div className="chart-legend">
+                {Object.entries(colors).map(([key, color]) => (
+                  <span key={key}>
+                    <i className="legend-swatch" style={{ background: color }} />
+                    {DENTAL_CONDITIONS[key as keyof typeof colors]}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="chart-legend">
-              {Object.entries(colors).map(([key, color]) => (
-                <span key={key}>
-                  <i className="legend-swatch" style={{ background: color }} />
-                  {DENTAL_CONDITIONS[key as keyof typeof colors]}
-                </span>
-              ))}
-            </div>
-          </div>
-          <aside className="chart-side">
-            <h2 style={{ fontSize: 30 }}>Pieza {selected}</h2>
-            <p className="muted tiny">1. Superficie · 2. Hallazgo · 3. Estado</p>
-            <div className="surface-selector">
-              {['', 'V', '', 'M', 'O', 'D', '', 'L', ''].map((s, i) =>
-                s ? (
-                  <button
-                    aria-pressed={surface === s}
-                    className={surface === s ? 'active' : ''}
-                    key={i}
-                    onClick={() => setSurface(s as typeof surface)}
-                  >
-                    {s}
-                  </button>
-                ) : (
-                  <span key={i} />
-                ),
-              )}
-              <button
-                className={surface === 'TOTAL' ? 'active' : ''}
-                style={{ gridColumn: '1/-1', width: '100%' }}
-                onClick={() => setSurface('TOTAL')}
-              >
-                Pieza completa
-              </button>
-            </div>
-            {write && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  save.mutate(
-                    {
-                      patientId,
-                      data: {
-                        tooth: selected,
-                        surface,
-                        condition,
-                        state,
-                        notes: String(new FormData(form).get('notes')),
+          )}
+          {picked ? (
+            <aside className="chart-side">
+              <p className="muted small">
+                Vista de una consulta pasada. Vuelve a <strong>Hoy</strong> para registrar o editar
+                hallazgos.
+              </p>
+            </aside>
+          ) : (
+            <aside className="chart-side">
+              <h2 style={{ fontSize: 30 }}>Pieza {selected}</h2>
+              <p className="muted tiny">1. Superficie · 2. Hallazgo · 3. Estado</p>
+              <div className="surface-selector">
+                {['', 'V', '', 'M', 'O', 'D', '', 'L', ''].map((s, i) =>
+                  s ? (
+                    <button
+                      aria-pressed={surface === s}
+                      className={surface === s ? 'active' : ''}
+                      key={i}
+                      onClick={() => setSurface(s as typeof surface)}
+                    >
+                      {s}
+                    </button>
+                  ) : (
+                    <span key={i} />
+                  ),
+                )}
+                <button
+                  className={surface === 'TOTAL' ? 'active' : ''}
+                  style={{ gridColumn: '1/-1', width: '100%' }}
+                  onClick={() => setSurface('TOTAL')}
+                >
+                  Pieza completa
+                </button>
+              </div>
+              {write && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    save.mutate(
+                      {
+                        patientId,
+                        data: {
+                          tooth: selected,
+                          surface,
+                          condition,
+                          state,
+                          notes: String(new FormData(form).get('notes')),
+                        },
                       },
-                    },
-                    { onSuccess: () => form.reset() },
-                  );
-                }}
-              >
-                <div className="field">
-                  <span>Hallazgo</span>
-                  <div className="condition-palette" role="group" aria-label="Hallazgo">
-                    {Object.entries(DENTAL_CONDITIONS).map(([key, label]) => (
-                      <button
-                        type="button"
-                        key={key}
-                        aria-pressed={condition === key}
-                        onClick={() => setCondition(key as typeof condition)}
-                      >
-                        <i
-                          className="legend-swatch"
-                          style={{ background: colors[key as keyof typeof colors] }}
-                        />
-                        {label}
-                      </button>
-                    ))}
+                      { onSuccess: () => form.reset() },
+                    );
+                  }}
+                >
+                  <div className="field">
+                    <span>Hallazgo</span>
+                    <div className="condition-palette" role="group" aria-label="Hallazgo">
+                      {Object.entries(DENTAL_CONDITIONS).map(([key, label]) => (
+                        <button
+                          type="button"
+                          key={key}
+                          aria-pressed={condition === key}
+                          onClick={() => setCondition(key as typeof condition)}
+                        >
+                          <i
+                            className="legend-swatch"
+                            style={{ background: colors[key as keyof typeof colors] }}
+                          />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <div className="field">
-                  <span>Estado</span>
-                  <div className="chip-row" role="group" aria-label="Estado clínico">
-                    {(
-                      [
-                        ['PLANNED', 'Por tratar'],
-                        ['COMPLETED', 'Realizado'],
-                        ['EXISTING', 'Existente'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        type="button"
-                        key={key}
-                        className="chip"
-                        aria-pressed={state === key}
-                        onClick={() => setState(key)}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <div className="field">
+                    <span>Estado</span>
+                    <div className="chip-row" role="group" aria-label="Estado clínico">
+                      {(
+                        [
+                          ['PLANNED', 'Por tratar'],
+                          ['COMPLETED', 'Realizado'],
+                          ['EXISTING', 'Existente'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          type="button"
+                          key={key}
+                          className="chip"
+                          aria-pressed={state === key}
+                          onClick={() => setState(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <Field label="Observación">
-                  <textarea name="notes" placeholder="Detalle del hallazgo" maxLength={1000} />
-                </Field>
-                <Button busy={save.isPending} style={{ width: '100%' }}>
-                  <Icon name="plus" size={16} />
-                  Registrar {DENTAL_CONDITIONS[condition].toLowerCase()} ·{' '}
-                  {surface === 'TOTAL' ? 'pieza completa' : surface}
-                </Button>
-              </form>
-            )}
-            <Feedback
-              error={save.error ?? marks.error}
-              success={save.isSuccess ? 'Marca guardada y auditada.' : undefined}
-            />
-          </aside>
+                  <Field label="Observación">
+                    <textarea name="notes" placeholder="Detalle del hallazgo" maxLength={1000} />
+                  </Field>
+                  <Button busy={save.isPending} style={{ width: '100%' }}>
+                    <Icon name="plus" size={16} />
+                    Registrar {DENTAL_CONDITIONS[condition].toLowerCase()} ·{' '}
+                    {surface === 'TOTAL' ? 'pieza completa' : surface}
+                  </Button>
+                </form>
+              )}
+              <Feedback
+                error={save.error ?? marks.error}
+                success={save.isSuccess ? 'Marca guardada y auditada.' : undefined}
+              />
+            </aside>
+          )}
         </div>
       </section>
       <section className="card">
@@ -327,7 +390,7 @@ export function DentalChart({ patientId }: { patientId: string }) {
                   ? 'Por tratar'
                   : 'Existente'}
             </span>
-            {write && m.data.state === 'PLANNED' && (
+            {write && !picked && m.data.state === 'PLANNED' && (
               <Button
                 variant="secondary"
                 disabled={save.isPending}

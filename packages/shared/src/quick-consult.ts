@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CreatePatientDto } from './dto.js';
-import { AppointmentData, QuoteData } from './practice.js';
+import { AppointmentData, DentalData, EndoData, QuoteData } from './practice.js';
 
 export const QuickConsultDto = z
   .object({
@@ -22,6 +22,13 @@ export const QuickConsultDto = z
         }),
       })
       .optional(),
+    /** Marcas que el presupuesto deja en el odontograma y el endodograma (planificadas). */
+    chart: z
+      .object({
+        dental: z.array(DentalData).max(64).default([]),
+        endo: z.array(EndoData).max(32).default([]),
+      })
+      .optional(),
   })
   .refine(
     (v) => v.patient.mode === 'new' || !!(v.note || v.quote || v.appointment),
@@ -35,4 +42,6 @@ export type QuickConsultReceipt = {
   noteId?: string;
   quoteId?: string;
   appointmentId?: string;
+  /** Registros creados en el odontograma y el endodograma. */
+  chartIds?: string[];
 };

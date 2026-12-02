@@ -68,7 +68,7 @@
 
 .quote-line {
   display: grid;
-  grid-template-columns: 1fr auto auto auto auto;
+  grid-template-columns: minmax(10rem, 1fr) auto auto 6.5rem 5.5rem auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) 0;
@@ -109,4 +109,70 @@
   .quote-line {
     grid-template-columns: 1fr auto;
   }
+  .quote-line-main {
+    grid-column: 1 / -1;
+  }
+}
+
+.quote-suggest {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.quote-suggest svg {
+  color: var(--accent);
+}
+.quote-line-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.quote-line-main input,
+.quote-price input {
+  min-height: var(--tap);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 10px;
+  font: inherit;
+  min-width: 0;
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+.quote-line-main input:hover,
+.quote-price input:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.quote-why {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote-price {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+}
+.quote-price input {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.quote-subtotal {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.quote-ask {
+  color: var(--warning);
+  font-size: var(--fs-meta);
+  font-weight: 600;
 }

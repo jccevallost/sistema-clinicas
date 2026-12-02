@@ -536,6 +536,26 @@ model WebhookEvent {
   @@map("webhook_events")
 }
 
+/// Historia del odontograma y endodograma: una fila por cada cambio, nunca se edita.
+/// La escribe el disparador record_revision; consult_id agrupa los cambios de una consulta rápida.
+model PracticeRecordRevision {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicId   String   @map("clinic_id") @db.Uuid
+  siteId     String?  @map("site_id") @db.Uuid
+  recordId   String   @map("record_id") @db.Uuid
+  kind       String
+  patientId  String?  @map("patient_id") @db.Uuid
+  version    Int
+  data       Json
+  deleted    Boolean  @default(false)
+  consultId  String?  @map("consult_id") @db.Uuid
+  recordedBy String?  @map("recorded_by") @db.Uuid
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+
+  @@index([clinicId, patientId, kind, recordedAt], map: "practice_record_revisions_clinic_id_patient_id_kind_recorded_at")
+  @@map("practice_record_revisions")
+}
+
 /// Registros operativos de la demo; payload por tipo validado por contratos compartidos.
 /// Versionado optimista; los vínculos de paciente y profesional se aíslan con FK compuestas y RLS.
 model PracticeRecord {

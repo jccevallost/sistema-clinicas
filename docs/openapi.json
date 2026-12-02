@@ -1596,6 +1596,42 @@
         ]
       }
     },
+    "/api/v1/practice/history/{kind}": {
+      "get": {
+        "operationId": "PracticeController_history",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "operación clínica"
+        ]
+      }
+    },
     "/api/v1/practice/records/{kind}/{id}": {
       "patch": {
         "operationId": "PracticeController_update",
@@ -3248,6 +3284,143 @@
                       "memberId",
                       "data"
                     ]
+                  },
+                  "chart": {
+                    "type": "object",
+                    "properties": {
+                      "dental": {
+                        "default": [],
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "tooth": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "surface": {
+                              "type": "string",
+                              "enum": [
+                                "V",
+                                "L",
+                                "M",
+                                "D",
+                                "O",
+                                "TOTAL"
+                              ]
+                            },
+                            "condition": {
+                              "type": "string",
+                              "enum": [
+                                "CARIES",
+                                "RESTORATION",
+                                "MISSING",
+                                "CROWN",
+                                "EXTRACTION",
+                                "SEALANT",
+                                "FRACTURE",
+                                "IMPLANT"
+                              ]
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "EXISTING",
+                                "PLANNED",
+                                "COMPLETED"
+                              ]
+                            },
+                            "notes": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "tooth",
+                            "surface",
+                            "condition",
+                            "state"
+                          ]
+                        }
+                      },
+                      "endo": {
+                        "default": [],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "tooth": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "diagnosis": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            },
+                            "stage": {
+                              "type": "string",
+                              "enum": [
+                                "DIAGNOSIS",
+                                "ACCESS",
+                                "INSTRUMENTATION",
+                                "OBTURATION",
+                                "CONTROL"
+                              ]
+                            },
+                            "canals": {
+                              "minItems": 1,
+                              "maxItems": 6,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1000
+                                  },
+                                  "length": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 40
+                                  },
+                                  "instrument": {
+                                    "type": "string",
+                                    "maxLength": 80
+                                  },
+                                  "filled": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "length",
+                                  "instrument",
+                                  "filled"
+                                ]
+                              }
+                            },
+                            "notes": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "tooth",
+                            "diagnosis",
+                            "stage",
+                            "canals"
+                          ]
+                        }
+                      }
+                    }
                   }
                 },
                 "required": [

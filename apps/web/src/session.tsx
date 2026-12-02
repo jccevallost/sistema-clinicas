@@ -41,6 +41,9 @@ export const useSessionActions = () => useContext(SessionActions);
 
 export const can = (me: Me | undefined, p: Permission) => !!me?.permissions.includes(p);
 
+/** Día local (AAAA-MM-DD) en la zona de la sucursal, para agrupar por fecha. */
+export const localDayOf = (iso: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: displayZone }).format(new Date(iso));
 // Fechas sin hora (nacimiento): se leen en UTC para que la zona horaria no las corra un día.
 export const fmtDay = (day: string) =>
   new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));

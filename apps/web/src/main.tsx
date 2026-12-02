@@ -21,6 +21,7 @@ import { ClinicPage } from './pages/Clinic';
 import { Login } from './pages/Login';
 import { MyDay } from './pages/MyDay';
 import { Patients } from './pages/Patients';
+import { SmileSimulator } from './pages/SmileSimulator';
 import { Payments } from './pages/Payments';
 import { Security } from './pages/Security';
 import { Team } from './pages/Team';
@@ -151,6 +152,7 @@ function App() {
           <Route path="personal" element={<Personnel />} />
           <Route path="nomina" element={<Payroll />} />
           <Route path="pacientes" element={<Patients />} />
+          <Route path="simulador-sonrisa" element={<SmileSimulator />} />
           <Route path="pacientes/:id" element={<PatientDetail />} />
           <Route path="equipo" element={<Team />} />
           <Route path="configuracion/integraciones" element={<Integrations />} />

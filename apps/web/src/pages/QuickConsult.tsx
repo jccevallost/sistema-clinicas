@@ -1,12 +1,14 @@
 import { siteInstant } from '@dental/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { hasPlatformAuthenticator } from '../quick/passkey';
 import { useConnection, useVaultStatus } from '../quick/status';
-import { Button, Field } from '@dental/ui';
+import { Button, Field, Skeleton } from '@dental/ui';
 import {
   addDays,
+  chartFromLines,
+  linesFromNote,
   localDay,
   QuickConsultDto,
   SERVICE_CATALOG,
@@ -34,6 +36,16 @@ import {
 } from '../quick/vault';
 import './quick-consult.css';
 import { ClinicalNote } from '../quick/ClinicalNote';
+import { conditionForService } from '../odontogram3d/marks';
+const Odontogram3D = lazy(() => import('../odontogram3d/Odontogram3D'));
+/** Un borrador recuperado ya no trae los códigos del catálogo: se conservan las marcas que tenía. */
+function chartFor(
+  lines: Parameters<typeof chartFromLines>[0],
+  prior?: QuickConsultCommand['chart'],
+) {
+  const chart = chartFromLines(lines);
+  return chart.dental.length || chart.endo.length ? chart : prior;
+}
 
 export function QuickNotes({ patientId }: { patientId: string }) {
   const snapshot = useQuery({
@@ -752,8 +764,72 @@ function ConsultForm({
       quantity: number;
       tooth?: number;
       needsTooth?: boolean;
+      /** Frase de la nota que originó la línea; se borra en cuanto el profesional la edita. */
+      suggested?: string;
+      /** Código del catálogo, para marcar la pieza en el odontograma. */
+      code?: string;
+      /** Frase original de la nota; se conserva para leer la cara dictada. */
+      evidence?: string;
+      /** La nota nombró una pieza inválida (p. ej. "pieza 6"): qué debe elegir el profesional. */
+      ask?: string;
     }[]
   >(prior?.quote?.lines ?? []);
+  // Por defecto las piezas del presupuesto quedan planificadas en el odontograma y el endodograma.
+  const [markChart, setMarkChart] = useState(true);
+  const planned = useMemo(
+    () =>
+      lines.flatMap((l) => {
+        const condition = conditionForService(l.code);
+        return l.tooth && condition
+          ? [{ tooth: l.tooth, condition, state: 'PLANNED' as const }]
+          : [];
+      }),
+    [lines],
+  );
+  const [noteText, setNoteText] = useState(prior?.note ?? '');
+  // Sugerencias quitadas con la ✕: no vuelven aunque la nota las siga nombrando.
+  const dismissed = useRef(new Set<string>());
+  const lineKey = (l: { code?: string; tooth?: number; ask?: string }) =>
+    (l.code ?? '') + ':' + (l.tooth ?? l.ask ?? '');
+  // El presupuesto se arma solo mientras se escribe o dicta: las sugerencias sin tocar siguen a la
+  // nota (aparecen y desaparecen con ella); una línea editada ya es del profesional y no se toca.
+  useEffect(() => {
+    if (!quote || !ctx.canNote) return;
+    const timer = window.setTimeout(() => {
+      const found = linesFromNote(noteText);
+      setLines((all) => {
+        const keep = all.filter(
+          (l) => !l.suggested || found.some((f) => lineKey(f) === lineKey(l)),
+        );
+        const add = found.filter(
+          (f) =>
+            !dismissed.current.has(lineKey(f)) &&
+            !keep.some(
+              (l) =>
+                lineKey(l) === lineKey(f) ||
+                (l.description === f.description && l.tooth === f.tooth),
+            ),
+        );
+        if (!add.length && keep.length === all.length) return all;
+        return [
+          ...keep,
+          ...add.map((f) => ({
+            description: f.description,
+            unitCents: f.unitCents,
+            quantity: f.quantity,
+            tooth: f.tooth,
+            needsTooth: f.needsTooth,
+            suggested: f.evidence,
+            evidence: f.evidence,
+            ask: f.ask,
+            code: f.code,
+          })),
+        ];
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [noteText, quote, ctx.canNote]);
+  const suggestedCount = lines.filter((l) => l.suggested).length;
   const setLine = (i: number, change: Partial<(typeof lines)[number]>) =>
     setLines((all) => all.map((l, j) => (j === i ? { ...l, ...change } : l)));
   const total = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
@@ -775,6 +851,8 @@ function ConsultForm({
     try {
       if (quote && !lines.length)
         throw new Error('Agregue al menos un tratamiento al presupuesto.');
+      if (quote && lines.some((l) => !l.description.trim()))
+        throw new Error('Escriba el nombre de cada tratamiento del presupuesto.');
       const noTooth = lines.find((l) => l.needsTooth && !l.tooth);
       if (quote && noTooth) throw new Error('Elija la pieza de ' + noTooth.description + '.');
       const parsed = QuickConsultDto.safeParse({
@@ -797,6 +875,7 @@ function ConsultForm({
                 },
               },
         note: val('note') || undefined,
+        chart: quote && markChart && ctx.canNote ? chartFor(lines, prior?.chart) : undefined,
         quote: quote
           ? {
               title:
@@ -807,7 +886,19 @@ function ConsultForm({
                   .slice(0, 160),
               validUntil: val('valid'),
               status: 'DRAFT',
-              lines: lines.map(({ needsTooth: _, ...l }) => l),
+              lines: lines.map(
+                ({
+                  needsTooth: _,
+                  suggested: __,
+                  code: ___,
+                  evidence: ____,
+                  ask: _____,
+                  ...l
+                }) => ({
+                  ...l,
+                  description: l.description.trim(),
+                }),
+              ),
             }
           : undefined,
         appointment: appointment
@@ -986,7 +1077,7 @@ function ConsultForm({
       </section>
       <section className="card stack">
         <h2>Atención de hoy</h2>
-        {ctx.canNote && <ClinicalNote initial={prior?.note} />}
+        {ctx.canNote && <ClinicalNote initial={prior?.note} onTextChange={setNoteText} />}
         {(ctx.canQuote || ctx.canSchedule) && (
           <div className="chip-row" role="group" aria-label="Agregar a la consulta">
             {ctx.canQuote && (
@@ -1013,6 +1104,16 @@ function ConsultForm({
         )}
         {ctx.canQuote && quote && (
           <div className="stack quote-lines">
+            {ctx.canNote && (
+              <p className="quote-suggest muted small" role="status">
+                <Icon name="spark" size={16} />
+                {suggestedCount
+                  ? `${suggestedCount} ${suggestedCount === 1 ? 'tratamiento tomado' : 'tratamientos tomados'} de la nota. Revisa pieza, precio y cantidad antes de guardar.`
+                  : noteText.trim()
+                    ? 'La nota todavía no nombra tratamientos con pieza (p. ej. "resina en la 14"). También puedes elegirlos del catálogo.'
+                    : 'Escribe o dicta la nota y el presupuesto se arma solo.'}
+              </p>
+            )}
             <Field label="Agregar tratamiento">
               <select
                 value=""
@@ -1026,6 +1127,7 @@ function ConsultForm({
                         unitCents: s.cents,
                         quantity: 1,
                         needsTooth: !!s.tooth,
+                        code: s.code,
                       },
                     ]);
                 }}
@@ -1036,17 +1138,40 @@ function ConsultForm({
             </Field>
             {lines.map((l, i) => (
               <div className="quote-line" key={i}>
-                <strong>{l.description}</strong>
-                {(l.needsTooth || l.tooth) && (
+                <div className="quote-line-main">
+                  <input
+                    aria-label={'Tratamiento ' + (i + 1)}
+                    value={l.description}
+                    maxLength={160}
+                    onChange={(e) =>
+                      setLine(i, { description: e.target.value, suggested: undefined })
+                    }
+                  />
+                  {l.suggested && (
+                    <small className="quote-why">
+                      <span className="badge accent">Sugerido</span> «{l.suggested}»
+                    </small>
+                  )}
+                  {l.ask && !l.tooth && <small className="quote-ask">{l.ask}</small>}
+                </div>
+                {l.needsTooth || l.tooth ? (
                   <select
                     aria-label={'Pieza de ' + l.description}
                     value={l.tooth ?? ''}
-                    onChange={(e) =>
-                      setLine(i, { tooth: e.target.value ? Number(e.target.value) : undefined })
-                    }
+                    onChange={(e) => {
+                      // Elegir la pieza la hace del profesional: la nota ya no la cambia ni la repone.
+                      if (l.suggested) dismissed.current.add(lineKey(l));
+                      setLine(i, {
+                        tooth: e.target.value ? Number(e.target.value) : undefined,
+                        suggested: undefined,
+                        ask: undefined,
+                      });
+                    }}
                   >
                     <ToothOptions required={!!l.needsTooth} />
                   </select>
+                ) : (
+                  <span aria-hidden="true" />
                 )}
                 <span className="stepper">
                   <button
@@ -1067,12 +1192,32 @@ function ConsultForm({
                     +
                   </button>
                 </span>
-                <span>{money(l.unitCents * l.quantity)}</span>
+                <label className="quote-price">
+                  <span>$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={'Precio unitario de ' + (l.description || 'tratamiento')}
+                    value={l.unitCents / 100}
+                    onChange={(e) =>
+                      setLine(i, {
+                        unitCents: Math.max(0, Math.round(Number(e.target.value) * 100) || 0),
+                        suggested: undefined,
+                      })
+                    }
+                  />
+                </label>
+                <span className="quote-subtotal">{money(l.unitCents * l.quantity)}</span>
                 <button
                   type="button"
                   className="link-btn"
                   aria-label={'Quitar ' + l.description}
-                  onClick={() => setLines((all) => all.filter((_, j) => j !== i))}
+                  onClick={() => {
+                    if (l.code) dismissed.current.add(lineKey(l));
+                    setLines((all) => all.filter((_, j) => j !== i));
+                  }}
                 >
                   <Icon name="close" size={16} />
                 </button>
@@ -1089,6 +1234,29 @@ function ConsultForm({
               </Field>
               <strong>Total {money(total)}</strong>
             </div>
+            {planned.length > 0 && (
+              <section className="quote-preview" aria-label="Piezas del presupuesto">
+                <h3>Piezas del presupuesto</h3>
+                <Suspense fallback={<Skeleton label="Cargando vista 3D" rows={4} />}>
+                  <Odontogram3D marks={planned} height={360} />
+                </Suspense>
+                {ctx.canNote && (
+                  <label className="toggle">
+                    <span>
+                      Marcar en el odontograma y el endodograma al guardar
+                      <small className="muted">
+                        Quedan como planificados en la ficha, con la fecha de esta consulta.
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={markChart}
+                      onChange={(e) => setMarkChart(e.target.checked)}
+                    />
+                  </label>
+                )}
+              </section>
+            )}
           </div>
         )}
         {ctx.canSchedule && appointment && (

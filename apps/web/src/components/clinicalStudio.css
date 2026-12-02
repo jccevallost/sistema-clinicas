@@ -149,3 +149,33 @@
   box-shadow: 0 0 0 100vmax #0009;
   pointer-events: none;
 }
+
+/* Tarjeta del simulador: las fotos de sonrisa listas para simular. */
+.smile-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+.smile-photo {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  text-align: left;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 150ms;
+}
+.smile-photo:hover {
+  border-color: var(--accent);
+}
+.smile-photo small {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+}
+.smile-photo .text-button {
+  padding: var(--space-1) 0 0;
+}

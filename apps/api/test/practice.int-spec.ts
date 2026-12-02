@@ -136,7 +136,9 @@ afterAll(async () => {
       'appointments',
       'quotes',
       'leaves',
+      'practice_record_revisions',
       'practice_records',
+      'idempotency_keys',
       'clinical_alerts',
       'data_consents',
       'patients',
@@ -1586,4 +1588,92 @@ it('muestra franjas internas aunque el portal no esté publicado y protege la ag
   expect(slots.map((slot: { startsAt: string }) => slot.startsAt)).toContain(
     day + 'T14:30:00.000Z',
   );
+});
+
+it('la consulta rápida marca el odontograma y el endodograma, sin duplicar, y deja la historia agrupada', async () => {
+  const consult = (operationId: string) =>
+    http
+      .post('/api/v1/quick-consult/sync')
+      .set(auth())
+      .send({
+        operationId,
+        clinicId: clinic,
+        memberId: doctor,
+        capturedAt: new Date().toISOString(),
+        patient: { mode: 'existing', id: patientId },
+        note: 'Plan: endodoncia de la 37 y resina mesial en la 24.',
+        quote: {
+          title: 'Endodoncia + resina',
+          validUntil: addDays(localDay(), 30),
+          status: 'DRAFT',
+          lines: [
+            { description: 'Endodoncia molar', tooth: 37, quantity: 1, unitCents: 23000 },
+            { description: 'Resina simple', tooth: 24, quantity: 1, unitCents: 4000 },
+          ],
+        },
+        chart: {
+          dental: [
+            {
+              tooth: 24,
+              surface: 'M',
+              condition: 'CARIES',
+              state: 'PLANNED',
+              notes: 'Desde consulta rápida.',
+            },
+          ],
+          endo: [
+            {
+              tooth: 37,
+              diagnosis: 'Endodoncia indicada',
+              stage: 'DIAGNOSIS',
+              canals: [{ name: 'Conducto principal', length: 0, instrument: '', filled: false }],
+            },
+          ],
+        },
+      });
+  const first = randomUUID();
+  const receipt = (await consult(first).expect(201)).body;
+  expect(receipt.chartIds).toHaveLength(2);
+  // Otra consulta con las mismas marcas pendientes no las duplica.
+  expect((await consult(randomUUID()).expect(201)).body.chartIds).toBeUndefined();
+
+  const history = (kind: string, role = 'OWNER') =>
+    http.get(`/api/v1/practice/history/${kind}?patientId=${patientId}`).set(auth(role));
+  const dental = (await history('DENTAL').expect(200)).body.filter(
+    (r: { data: { tooth: number } }) => r.data.tooth === 24,
+  );
+  expect(dental).toHaveLength(1);
+  expect(dental[0]).toMatchObject({ consultId: first, recordedBy: 'OWNER', deleted: false });
+  const endo = (await history('ENDO').expect(200)).body;
+  expect(endo.map((r: { data: { tooth: number } }) => r.data.tooth)).toContain(37);
+
+  // Al completar el tratamiento queda una revisión nueva y la anterior se conserva.
+  const [mark] = (
+    await http.get(`/api/v1/practice/records/DENTAL?patientId=${patientId}`).set(auth()).expect(200)
+  ).body.filter((r: { data: { tooth: number } }) => r.data.tooth === 24);
+  await update('DENTAL', mark, {
+    ...mark,
+    data: { ...mark.data, condition: 'RESTORATION', state: 'COMPLETED' },
+  }).expect(200);
+  const after = (await history('DENTAL').expect(200)).body.filter(
+    (r: { recordId: string }) => r.recordId === mark.id,
+  );
+  expect(after.map((r: { data: { state: string } }) => r.data.state)).toEqual([
+    'PLANNED',
+    'COMPLETED',
+  ]);
+  expect(after[1].consultId).toBeNull();
+
+  // Recepción no lee la historia clínica, y la fila de revisión no se puede editar.
+  await history('DENTAL', 'RECEPTION').expect(403);
+  const reader = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await reader.connect();
+  try {
+    await reader.query("SELECT set_config('app.clinic_id',$1,false)", [clinic]);
+    await expect(reader.query('UPDATE practice_record_revisions SET deleted=true')).rejects.toThrow(
+      /permission denied/,
+    );
+  } finally {
+    await reader.end();
+  }
 });

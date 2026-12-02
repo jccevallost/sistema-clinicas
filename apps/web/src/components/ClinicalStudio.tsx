@@ -346,16 +346,19 @@ function PhotoReview({
   archive,
   writable,
   onClose,
+  simulate = false,
 }: {
   patientId: string;
   item: ClinicalArtifact;
   archive: Archive;
   writable: boolean;
   onClose: () => void;
+  /** Abrir con el simulador ya activo (desde la tarjeta "Simulador de sonrisa"). */
+  simulate?: boolean;
 }) {
   const qc = useQueryClient();
   const [compareId, setCompareId] = useState(item.details.sourceId ?? '');
-  const [localPreview, setLocalPreview] = useState(false);
+  const [localPreview, setLocalPreview] = useState(simulate);
   const otherPhotos = archive.items.filter(
     (a) => a.id !== item.id && ['PHOTO', 'SIMULATION'].includes(a.kind),
   );
@@ -447,6 +450,7 @@ export function ClinicalStudio({ patientId, writable }: { patientId: string; wri
   const archive = useArchive(patientId);
   const [edit, setEdit] = useState<'facial' | 'file'>();
   const [openId, setOpenId] = useState('');
+  const [simulate, setSimulate] = useState(false);
   const [error, setError] = useState<unknown>();
   const items = archive.data?.items ?? [];
   const assessments = items.filter((a) => a.kind === 'FACIAL');
@@ -471,8 +475,49 @@ export function ClinicalStudio({ patientId, writable }: { patientId: string; wri
       setError(e);
     }
   }
+  // Fotos clínicas (no radiografías) sobre las que se puede simular la sonrisa.
+  const smilePhotos = files.filter((a) => a.kind === 'PHOTO' && a.details.stage !== 'XRAY');
   return (
     <div className="stack">
+      {writable && (
+        <section className="card smile-card">
+          <div className="card-header">
+            <div>
+              <h2>Simulador de sonrisa</h2>
+              <p className="muted">
+                {smilePhotos.length
+                  ? 'Elige una foto de la sonrisa para simular el resultado y mostrárselo al paciente.'
+                  : 'Sube una foto frontal de la sonrisa del paciente para simular el resultado.'}
+              </p>
+            </div>
+            <Button
+              variant={smilePhotos.length ? 'secondary' : 'primary'}
+              onClick={() => setEdit('file')}
+            >
+              Subir foto de sonrisa
+            </Button>
+          </div>
+          {smilePhotos.length > 0 && (
+            <div className="smile-photos">
+              {smilePhotos.slice(0, 6).map((a) => (
+                <button
+                  type="button"
+                  key={a.id}
+                  className="smile-photo"
+                  onClick={() => {
+                    setSimulate(true);
+                    setOpenId(a.id);
+                  }}
+                >
+                  <strong>{a.title}</strong>
+                  <small>{fmtDate(a.createdAt)}</small>
+                  <span className="text-button">Simular sobre esta foto</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       <section className="card">
         <div className="card-header">
           <div>
@@ -586,7 +631,11 @@ export function ClinicalStudio({ patientId, writable }: { patientId: string; wri
           item={active}
           archive={archive.data}
           writable={writable}
-          onClose={() => setOpenId('')}
+          simulate={simulate}
+          onClose={() => {
+            setOpenId('');
+            setSimulate(false);
+          }}
         />
       )}
     </div>

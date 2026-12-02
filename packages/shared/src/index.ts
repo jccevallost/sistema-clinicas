@@ -7,3 +7,4 @@ export * from './operations.js';
 export * from './quick-consult.js';
 export * from './timezone.js';
 export * from './service-catalog.js';
+export * from './note-quote.js';

@@ -7,12 +7,14 @@ import { Quotes } from './Quotes';
 import { ClinicalStudio } from '../components/ClinicalStudio';
 import { QuickNotes } from './QuickConsult';
 import { Referrals, Traceability } from './ClinicalOperations';
-import { useParams, Link, useNavigate } from 'react-router';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ALERT_TYPES } from '@dental/domain';
 import { Button, Field } from '@dental/ui';
 import { api, HttpError } from '../api';
 import { can, fmtDate, fmtDay, useMe } from '../session';
+import { ComboInput } from '../components/ComboInput';
+import { OCCUPATIONS } from './Patients';
 import type { Patient } from './Patients';
 
 type Alert = {
@@ -55,7 +57,9 @@ export function PatientDetail() {
       if (result.patientId !== id) navigate('/pacientes/' + result.patientId);
     },
   });
-  const [tab, setTab] = useState('resumen');
+  // ?tab=estetica abre la ficha en esa pestaña (p. ej. desde el simulador de sonrisa).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') ?? 'resumen');
   // Solo la primera vez el panel espera a que entren el encabezado y las pestañas.
   const [switched, setSwitched] = useState(false);
   const openTab = (key: string) => {
@@ -435,7 +439,12 @@ export function PatientDetail() {
                 <input name="address" defaultValue={d.address ?? ''} />
               </Field>
               <Field label="Ocupación">
-                <input name="occupation" defaultValue={d.occupation ?? ''} />
+                <ComboInput
+                  name="occupation"
+                  defaultValue={d.occupation ?? ''}
+                  placeholder="Elige o escribe"
+                  options={OCCUPATIONS}
+                />
               </Field>
             </div>
             <Feedback error={patch.error} />

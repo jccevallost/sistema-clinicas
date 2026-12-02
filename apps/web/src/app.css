@@ -1130,7 +1130,7 @@ code,
   gap: 22px;
 }
 .chart-side {
-  background: #f8fafb;
+  background: var(--surface-alt);
   border: 1px solid var(--border);
   padding: 20px;
   border-radius: 14px;
@@ -2355,4 +2355,178 @@ details:is(.more-data, .card)[open]::details-content {
   display: grid;
   grid-template-columns: 0.8fr 1fr 1.1fr;
   gap: var(--space-2);
+}
+
+/* Grupo de opciones con título (tipo de identificación, género): mismo ritmo que un campo. */
+.choice-field {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-5);
+}
+.choice-field > span {
+  font-size: var(--fs-dense);
+  font-weight: 500;
+  color: var(--muted);
+}
+.choice-field .chip-row {
+  gap: var(--space-2) var(--space-3);
+}
+/* Campo con sugerencias: la flecha avisa que hay una lista y la abre. */
+.combo {
+  position: relative;
+  display: grid;
+}
+.combo input {
+  padding-right: 40px;
+}
+.combo input::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+.combo-toggle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 0 8px 8px 0;
+}
+.combo-toggle svg {
+  transform: rotate(90deg);
+  transition: transform var(--duration-quick) var(--ease-smooth-out);
+}
+.combo-toggle:hover {
+  color: var(--accent);
+}
+
+/* Texto solo para lectores de pantalla. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.toggle > span small {
+  display: block;
+  font-size: var(--fs-meta);
+}
+
+/* Historia del odontograma: una ficha por consulta, la más reciente primero. */
+.chart-history {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.history-strip {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-bottom: var(--space-1);
+  scrollbar-width: thin;
+}
+.history-chip {
+  display: grid;
+  gap: 2px;
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+.history-chip strong {
+  font-size: var(--fs-dense);
+  font-variant-numeric: tabular-nums;
+}
+.history-chip small {
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.history-chip:hover {
+  border-color: var(--accent);
+}
+.history-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.history-detail {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  animation: t-message-in var(--duration-quick) var(--ease-out);
+}
+.history-detail p,
+.history-detail h4 {
+  margin: 0;
+}
+.history-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-dense);
+}
+.history-changes li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.history-changes i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tag);
+  flex-shrink: 0;
+}
+.history-changes i[data-kind='removed'] {
+  background: transparent;
+  border: 2px solid var(--tag);
+  opacity: 0.6;
+}
+
+/* Simulador de sonrisa: lista de pacientes para abrir su estética. */
+.smile-picker .plain-list {
+  margin: 0;
+  display: grid;
+}
+.smile-pick {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color 150ms;
+}
+.smile-pick:hover {
+  background: var(--accent-soft);
+}
+.smile-pick small {
+  display: block;
+}
+.smile-pick svg {
+  color: var(--muted);
 }

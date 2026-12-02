@@ -314,6 +314,73 @@ export class PracticeController {
     });
   }
 
+  /** Historia de odontograma o endodograma de un paciente: cada revisión, de la más antigua a la última. */
+  @Get('history/:kind')
+  async history(@Param('kind') value: string, @Query('patientId') patientId?: string) {
+    const kind = this.kind(value);
+    if (kind !== 'DENTAL' && kind !== 'ENDO')
+      throw new AppError(
+        400,
+        'VALIDATION',
+        'Solo el odontograma y el endodograma tienen historia.',
+      );
+    const grant = await this.grant(kind);
+    const id = z.uuid().parse(patientId);
+    return this.prisma.tenant(async (tx) => {
+      await this.patientScope(tx, id);
+      const ctx = currentTenant();
+      if (
+        grant.scope === 'ASSIGNED' &&
+        !(await tx.practiceTimeline.findFirst({
+          where: {
+            patientId: id,
+            memberId: ctx.membershipId,
+            kind: { in: ['APPOINTMENT', 'REFERRAL'] },
+            deletedAt: null,
+          },
+        }))
+      )
+        throw new AppError(404, 'NOT_FOUND', 'Paciente no encontrado o sin asignación.');
+      const own =
+        grant.scope === 'OWN'
+          ? (
+              await tx.practiceRecord.findMany({
+                where: { patientId: id, kind, memberId: ctx.membershipId },
+                select: { id: true },
+              })
+            ).map((r) => r.id)
+          : undefined;
+      const rows = await tx.practiceRecordRevision.findMany({
+        where: { patientId: id, kind, ...(own ? { recordId: { in: own } } : {}) },
+        orderBy: { recordedAt: 'asc' },
+        take: 5000,
+      });
+      const users = await tx.user.findMany({
+        where: {
+          id: { in: [...new Set(rows.flatMap((r) => (r.recordedBy ? [r.recordedBy] : [])))] },
+        },
+        select: { id: true, fullName: true },
+      });
+      const names = new Map(users.map((u) => [u.id, u.fullName]));
+      await this.audit.record(tx, {
+        action: 'READ',
+        entity: `practice.${kind}.history`,
+        patientId: id,
+        diff: { count: rows.length },
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        recordId: r.recordId,
+        version: r.version,
+        data: r.data,
+        deleted: r.deleted,
+        consultId: r.consultId,
+        recordedAt: r.recordedAt,
+        recordedBy: r.recordedBy ? (names.get(r.recordedBy) ?? null) : null,
+      }));
+    });
+  }
+
   @Post('records/:kind')
   @ApiZodBody(RecordWrite)
   create(

@@ -48,7 +48,14 @@ function accepted() {
     return false;
   }
 }
-export function ClinicalNote({ initial }: { initial?: string }) {
+export function ClinicalNote({
+  initial,
+  onTextChange,
+}: {
+  initial?: string;
+  /** Avisa el texto ya fijado (no lo que se está oyendo) para armar el presupuesto. */
+  onTextChange?: (text: string) => void;
+}) {
   const [text, setText] = useState(initial ?? ''),
     [active, setActive] = useState(false),
     [message, setMessage] = useState(''),
@@ -56,6 +63,9 @@ export function ClinicalNote({ initial }: { initial?: string }) {
     [asking, setAsking] = useState(false);
   const join = (t: string, line: string) =>
     (t + (t && !t.endsWith('\n') && !t.endsWith(' ') ? ' ' : '') + line.trim()).slice(0, 8000);
+  const notify = useRef(onTextChange);
+  notify.current = onTextChange;
+  useEffect(() => notify.current?.(text), [text]);
   const rec = useRef<Recognition | null>(null);
   const wanted = useRef(false);
   const starting = useRef(false);

@@ -7,6 +7,7 @@ import { Button, Field, Skeleton } from '@dental/ui';
 import { normalizeEcuadorPhone, validateCedula, validateRuc } from '@dental/shared';
 import { api, HttpError } from '../api';
 import { can, useMe } from '../session';
+import { ComboInput } from '../components/ComboInput';
 
 export type Patient = {
   sex?: string;
@@ -64,6 +65,18 @@ const ID_TYPES = [
   ['RUC', 'RUC'],
   ['PASAPORTE', 'Pasaporte'],
 ] as const;
+export const OCCUPATIONS = ['Estudiante', 'Empleado/a', 'Independiente', 'Jubilado/a', 'Ama de casa'];
+const INSURERS = [
+  'Particular',
+  'IESS',
+  'ISSFA',
+  'ISSPOL',
+  'Salud S.A.',
+  'Ecuasanitas',
+  'BMI',
+  'Bupa',
+  'Confiamed',
+];
 const SEXES = [
   ['', 'Sin especificar'],
   ['F', 'Femenino'],
@@ -206,18 +219,21 @@ export function Patients() {
             aria-label="Nuevo paciente"
           >
             <h3>Identificación y datos personales</h3>
-            <div className="chip-row" role="group" aria-label="Tipo de identificación">
-              {ID_TYPES.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="chip"
-                  aria-pressed={idType === value}
-                  onClick={() => setIdType(value)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="choice-field" role="group" aria-labelledby="new-patient-idtype">
+              <span id="new-patient-idtype">Tipo de identificación</span>
+              <div className="chip-row">
+                {ID_TYPES.map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="chip"
+                    aria-pressed={idType === value}
+                    onClick={() => setIdType(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="row">
               <Field label="Número" error={fieldError('idNumber')}>
@@ -285,18 +301,21 @@ export function Patients() {
                 </div>
               </Field>
             </div>
-            <div className="chip-row" role="group" aria-label="Sexo registrado">
-              {SEXES.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="chip"
-                  aria-pressed={sex === value}
-                  onClick={() => setSex(value)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="choice-field" role="group" aria-labelledby="new-patient-sex">
+              <span id="new-patient-sex">Género</span>
+              <div className="chip-row">
+                {SEXES.map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="chip"
+                    aria-pressed={sex === value}
+                    onClick={() => setSex(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="row">
               <Field label="Teléfono (WhatsApp)" error={fieldError('phone')}>
@@ -325,34 +344,21 @@ export function Patients() {
                   <input name="address" autoComplete="street-address" />
                 </Field>
                 <Field label="Ocupación">
-                  <input name="occupation" list="occupations" />
-                  <datalist id="occupations">
-                    {['Estudiante', 'Empleado/a', 'Independiente', 'Jubilado/a', 'Ama de casa'].map(
-                      (o) => (
-                        <option key={o} value={o} />
-                      ),
-                    )}
-                  </datalist>
+                  <ComboInput
+                    name="occupation"
+                    placeholder="Elige o escribe"
+                    options={OCCUPATIONS}
+                  />
                 </Field>
                 <Field label="Aseguradora / convenio">
-                  <input name="insurance" list="insurers" placeholder="Particular si no tiene" />
-                  <datalist id="insurers">
-                    {[
-                      'IESS',
-                      'ISSFA',
-                      'ISSPOL',
-                      'Salud S.A.',
-                      'Ecuasanitas',
-                      'BMI',
-                      'Bupa',
-                      'Confiamed',
-                    ].map((o) => (
-                      <option key={o} value={o} />
-                    ))}
-                  </datalist>
+                  <ComboInput
+                    name="insurance"
+                    placeholder="Particular si no tiene"
+                    options={INSURERS}
+                  />
                 </Field>
                 <Field label="Póliza / afiliación">
-                  <input name="policy" />
+                  <input name="policy" placeholder="Ej. 0012345 · N/A si no tiene" maxLength={60} />
                 </Field>
                 <Field label="¿Cómo conoció la clínica?">
                   <select name="source">

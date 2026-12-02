@@ -226,7 +226,8 @@ export class QuickConsultController {
         'Inicie sesión con el mismo usuario y clínica del borrador.',
       );
     const need: Permission[] = [];
-    if (body.note) need.push('clinical:write');
+    const marks = (body.chart?.dental.length ?? 0) + (body.chart?.endo.length ?? 0);
+    if (body.note || marks) need.push('clinical:write');
     if (body.quote) need.push('quote:write');
     if (body.appointment) need.push('schedule:write');
     if (body.patient.mode === 'new') need.push('patient:write');
@@ -238,6 +239,8 @@ export class QuickConsultController {
     const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
     return this.prisma.tenant(async (tx) => {
       await BookingService.lock(tx, ctx.clinicId);
+      // Los cambios de odontograma y endodograma de esta consulta quedan agrupados en su historia.
+      await tx.$executeRaw`SELECT set_config('app.consult_id', ${body.operationId}, true)`;
       const prior = await tx.idempotencyKey.findUnique({
         where: {
           clinicId_actorUserId_key: { clinicId: ctx.clinicId, actorUserId: ctx.userId, key },
@@ -321,6 +324,32 @@ export class QuickConsultController {
             'El horario elegido ya pasó. Seleccione uno nuevo.',
           );
         receipt.appointmentId = await save('APPOINTMENT', data, memberId);
+      }
+      if (body.chart && marks) {
+        const existing = await tx.practiceRecord.findMany({
+          where: { patientId: patient.id, kind: { in: ['DENTAL', 'ENDO'] }, deletedAt: null },
+          select: { kind: true, data: true },
+        });
+        const pending = (kind: string, same: (data: Record<string, unknown>) => boolean) =>
+          existing.some((r) => r.kind === kind && same(r.data as Record<string, unknown>));
+        const ids: string[] = [];
+        // Una marca que ya está pendiente en esa pieza no se duplica.
+        for (const mark of body.chart.dental)
+          if (
+            !pending(
+              'DENTAL',
+              (d) =>
+                d.tooth === mark.tooth &&
+                d.condition === mark.condition &&
+                d.surface === mark.surface &&
+                d.state !== 'COMPLETED',
+            )
+          )
+            ids.push(await save('DENTAL', mark, ctx.membershipId));
+        for (const record of body.chart.endo)
+          if (!pending('ENDO', (d) => d.tooth === record.tooth && d.stage !== 'CONTROL'))
+            ids.push(await save('ENDO', record, ctx.membershipId));
+        if (ids.length) receipt.chartIds = ids;
       }
       await tx.idempotencyKey.create({
         data: {
